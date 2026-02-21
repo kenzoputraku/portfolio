@@ -17,7 +17,7 @@ export const experiences: Experience[] = [
       'Collaborating directly with T-Mobile and DISH Network engineering teams to validate Stream Connect use cases and ensure production-readiness for enterprise-scale deployments',
       'Writing and maintaining backend services in Java and JavaScript, with SQL for schema management and Docker for local development environments',
     ],
-    tags: ['Apache Kafka', 'Java', 'JavaScript', 'SQL', 'Docker', 'AI Agent'],
+    tags: ['Apache Kafka', 'Java', 'JavaScript', 'SQL', 'Docker', 'AI Agent', 'Windsurf', 'Claude Code'],
   },
   {
     role: 'Software Engineer Intern, Security / Data Encryption',

@@ -59,15 +59,11 @@ export default function About() {
             className="relative w-48 h-48 md:w-56 md:h-56 border-2 border-terminal-green/40 rounded-sm overflow-hidden"
             style={{ boxShadow: '0 0 30px rgba(0, 255, 65, 0.15)' }}
           >
-            {/* Placeholder grid pattern */}
-            <div className="w-full h-full bg-terminal-muted flex items-center justify-center">
-              <div className="text-center">
-                <div className="text-terminal-green/30 text-5xl mb-2">
-                  {'{ }'}
-                </div>
-                <p className="text-terminal-subtle text-xs font-mono">photo.jpg</p>
-              </div>
-            </div>
+            <img
+              src="/portfolio/profile.jpg"
+              alt="Kenzo"
+              className="w-full h-full object-cover object-top"
+            />
             {/* Corner accent */}
             <div className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 border-terminal-green" />
             <div className="absolute top-0 right-0 w-4 h-4 border-t-2 border-r-2 border-terminal-green" />
