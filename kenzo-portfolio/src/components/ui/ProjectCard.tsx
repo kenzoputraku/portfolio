@@ -1,6 +1,6 @@
 'use client';
 import { motion } from 'framer-motion';
-import { FiGithub, FiExternalLink } from 'react-icons/fi';
+import { FiGithub } from 'react-icons/fi';
 import SkillBadge from './SkillBadge';
 import type { Project } from '@/data/projects';
 
