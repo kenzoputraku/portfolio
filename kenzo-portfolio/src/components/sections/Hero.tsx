@@ -24,17 +24,17 @@ export default function Hero() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.8, ease: 'easeOut' }}
       >
-        {/* Terminal prompt */}
+        {/* Dreamy prompt */}
         <motion.p
           className="text-terminal-green/60 text-xs md:text-sm font-mono tracking-widest mb-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.2 }}
         >
-          <span className="text-terminal-green mr-2">$</span>whoami
+          <span className="text-terminal-green mr-2">✦</span>hello
         </motion.p>
 
-        {/* Name with glitch */}
+        {/* Name with shimmer */}
         <motion.div
           initial={{ opacity: 0, scale: 0.97 }}
           animate={{ opacity: 1, scale: 1 }}
@@ -42,7 +42,7 @@ export default function Hero() {
         >
           <GlitchText
             text={OWNER.name}
-            className="text-5xl md:text-7xl lg:text-8xl font-bold text-terminal-green text-glow tracking-tight"
+            className="text-5xl md:text-7xl lg:text-8xl font-bold text-terminal-green text-glow tracking-tight font-dream"
           />
         </motion.div>
 
@@ -55,7 +55,7 @@ export default function Hero() {
         >
           <TypingAnimation
             strings={TYPING_STRINGS}
-            prefix="// "
+            prefix="~ "
             className="text-terminal-text/80"
           />
         </motion.div>
@@ -67,7 +67,7 @@ export default function Hero() {
           animate={{ opacity: 1 }}
           transition={{ delay: 1 }}
         >
-          <span className="text-terminal-green/50">{'>'} </span>
+          <span className="text-terminal-green/50">✦ </span>
           {OWNER.location} — building at the intersection of systems, security, and machine learning
         </motion.p>
 
@@ -82,7 +82,7 @@ export default function Hero() {
             onClick={() => handleScroll('#projects')}
             className="btn-terminal"
           >
-            <span className="text-terminal-green/50 mr-1">{'>'}</span>
+            <span className="text-terminal-green/50 mr-1">✦</span>
             view projects
           </button>
           <button

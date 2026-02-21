@@ -23,7 +23,7 @@ export default function ParticleBackground() {
 
     const PARTICLE_COUNT = 55;
     const MAX_DIST = 120;
-    const GREEN = '0, 255, 65';
+    const GREEN = '216, 180, 254';
 
     let animId: number;
     let particles: Particle[] = [];
