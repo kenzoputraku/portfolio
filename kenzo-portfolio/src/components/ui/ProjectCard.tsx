@@ -19,8 +19,7 @@ export default function ProjectCard({ project }: ProjectCardProps) {
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
-        <h3 className="text-terminal-green font-bold text-sm md:text-base leading-tight">
-          <span className="text-terminal-green/50 mr-1">./</span>
+        <h3 className="text-terminal-text font-bold text-sm md:text-base leading-tight">
           {title}
         </h3>
         {githubUrl && (
@@ -29,7 +28,7 @@ export default function ProjectCard({ project }: ProjectCardProps) {
             target="_blank"
             rel="noopener noreferrer"
             aria-label={`View ${title} on GitHub`}
-            className="text-terminal-subtle hover:text-terminal-green transition-colors flex-shrink-0"
+            className="text-terminal-subtle hover:text-terminal-text transition-colors flex-shrink-0"
           >
             <FiGithub size={16} />
           </a>
@@ -46,7 +45,7 @@ export default function ProjectCard({ project }: ProjectCardProps) {
       </p>
 
       {/* Tech badges */}
-      <div className="flex flex-wrap gap-1.5 mt-auto pt-2 border-t border-terminal-green/10">
+      <div className="flex flex-wrap gap-1.5 mt-auto pt-2 border-t border-white/10">
         {tech.map((t) => (
           <SkillBadge key={t} name={t} />
         ))}

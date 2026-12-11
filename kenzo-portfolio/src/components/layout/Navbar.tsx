@@ -24,7 +24,7 @@ export default function Navbar() {
       aria-label="Main navigation"
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         isScrolled
-          ? 'bg-terminal-bg/95 backdrop-blur-md border-b border-terminal-green/10'
+          ? 'bg-terminal-bg/95 backdrop-blur-xl border-b border-white/10'
           : 'bg-transparent'
       }`}
     >
@@ -33,9 +33,8 @@ export default function Navbar() {
         <a
           href="#"
           onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-          className="text-terminal-green font-bold text-sm md:text-base tracking-wider hover:text-glow transition-all"
+          className="text-terminal-text font-semibold text-sm md:text-base tracking-wide hover:text-terminal-green transition-colors"
         >
-          <span className="text-terminal-green/50">&gt;&nbsp;</span>
           {OWNER.name.toLowerCase().replace(' ', '.')}
         </a>
 
@@ -45,7 +44,7 @@ export default function Navbar() {
             <li key={link.href}>
               <button
                 onClick={() => handleNavClick(link.href)}
-                className="text-terminal-text/60 hover:text-terminal-green text-xs tracking-widest transition-colors font-mono uppercase"
+                className="text-terminal-subtle hover:text-terminal-text text-xs tracking-widest transition-colors uppercase"
               >
                 {link.label}
               </button>
@@ -61,17 +60,17 @@ export default function Navbar() {
           aria-expanded={isMenuOpen}
         >
           <span
-            className={`block w-5 h-px bg-terminal-green transition-all duration-300 ${
+            className={`block w-5 h-px bg-terminal-text transition-all duration-300 ${
               isMenuOpen ? 'rotate-45 translate-y-2' : ''
             }`}
           />
           <span
-            className={`block w-5 h-px bg-terminal-green transition-all duration-300 ${
+            className={`block w-5 h-px bg-terminal-text transition-all duration-300 ${
               isMenuOpen ? 'opacity-0' : ''
             }`}
           />
           <span
-            className={`block w-5 h-px bg-terminal-green transition-all duration-300 ${
+            className={`block w-5 h-px bg-terminal-text transition-all duration-300 ${
               isMenuOpen ? '-rotate-45 -translate-y-2' : ''
             }`}
           />
@@ -80,15 +79,14 @@ export default function Navbar() {
 
       {/* Mobile menu */}
       {isMenuOpen && (
-        <div className="md:hidden bg-terminal-bg/98 border-b border-terminal-green/10">
+        <div className="md:hidden bg-terminal-bg/98 border-b border-white/10">
           <ul className="flex flex-col px-4 py-4 gap-4" role="list">
             {NAV_LINKS.map((link) => (
               <li key={link.href}>
                 <button
                   onClick={() => handleNavClick(link.href)}
-                  className="text-terminal-text/70 hover:text-terminal-green text-sm tracking-widest font-mono uppercase w-full text-left"
+                  className="text-terminal-subtle hover:text-terminal-text text-sm tracking-widest uppercase w-full text-left"
                 >
-                  <span className="text-terminal-green/40 mr-2">{'>'}</span>
                   {link.label}
                 </button>
               </li>

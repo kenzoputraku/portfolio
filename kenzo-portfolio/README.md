@@ -1,36 +1,51 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kenzo's floating-island portfolio
 
-## Getting Started
+A browser-based dragon flight world built with Next.js, React, TypeScript, and Three.js. Six floating islands open the existing About, Projects, Experience, Education, Skills, and Contact sections. The atlas provides direct access without flying. The previous page remains at `/portfolio/classic/`.
 
-First, run the development server:
+## Run locally
 
-```bash
+```sh
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open **http://localhost:3000/portfolio/**. The `/portfolio` prefix is configured for the existing GitHub Pages repository.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```sh
+npm run lint
+npm run test:flight
+npm run build
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The build creates a static site in `out/`. No server, account, paid API, or secret is required at runtime.
 
-## Learn More
+## Controls
 
-To learn more about Next.js, take a look at the following resources:
+| Input | Action |
+| --- | --- |
+| W / S | Accelerate / brake |
+| A / D | Turn and bank; combine with W for forward turns |
+| Shift | Boost |
+| Space / Q | Climb / descend |
+| Right mouse drag | Orbit the camera |
+| R | Recenter camera |
+| Hold left mouse, then release | Charge and fire blue plasma |
+| M | Atlas with direct navigation and guided flight |
+| Escape / H | Pause and open the flight manual |
+| 1-6 | Open portfolio sections in atlas order |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The dragon cruises when W is released; hold S to stop. Charge reaches its maximum after 2.4 seconds. Touch controls provide direction, altitude, boost, and plasma. Flights pause while portfolio panels are open. Losing window focus clears held controls. Getting within 12 world units of a crystal opens its section.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Art and implementation
 
-## Deploy on Vercel
+- `src/components/world/DragonWorld.tsx`: React UI, atlas, dialogs, touch controls, and existing portfolio content.
+- `engine.ts`: rendering, camera, collisions, crystal interactions, wind trails, plasma, optional wind audio, and cleanup.
+- `dragon.ts`: original procedural dark dragon, animated membrane wings, articulated tail, and luminous eyes.
+- `scenery.ts`: procedural floating rocks, instanced forests, waterfalls, crystals, sky, clouds, and lighting.
+- `flight.ts`: frame-rate-independent controls and charge sizing, covered by simulation tests.
+- `destinations.ts`: island positions, labels, colors, and section mapping.
+- `world.css`: responsive interface and reduced-motion presentation.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The world is generated locally in code and has no paid asset dependencies. The dragon is a stylized first-pass asset, not a film-quality character. A future art upgrade can replace `createDragon()` with a custom rigged GLB and flight clips while preserving the controller, wingtip attachments, and mouth attachment. Blender can be used for modeling, rigging, UVs, and export. A 3D generator is optional; generated meshes still need animation and web optimization. Image/video tools such as Higgsfield are optional for concept art, not required for this world.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+WebGL failure leaves the atlas accessible. Reduced-motion preferences stop idle animation; flight begins only after the visitor chooses to enter. Sound starts muted and is synthesized locally after an explicit click.

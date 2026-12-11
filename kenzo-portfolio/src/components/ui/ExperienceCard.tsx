@@ -14,15 +14,15 @@ export default function ExperienceCard({ experience }: ExperienceCardProps) {
       <div className="timeline-dot" />
 
       <div className="mb-1">
-        <h3 className="text-terminal-green font-bold text-sm md:text-base">{role}</h3>
+        <h3 className="text-terminal-text font-bold text-sm md:text-base">{role}</h3>
         <p className="text-terminal-text/80 text-xs md:text-sm">{organization}</p>
-        <p className="text-terminal-subtle text-xs font-mono mt-0.5">{period}</p>
+        <p className="text-terminal-subtle text-xs mt-0.5">{period}</p>
       </div>
 
       <ul className="mt-3 space-y-1.5">
         {description.map((bullet, i) => (
           <li key={i} className="text-terminal-text/70 text-xs leading-relaxed flex gap-2">
-            <span className="text-terminal-green/50 flex-shrink-0 mt-0.5">{'>'}</span>
+            <span className="w-1 h-1 rounded-full bg-terminal-green mt-1.5 flex-shrink-0" />
             <span>{bullet}</span>
           </li>
         ))}

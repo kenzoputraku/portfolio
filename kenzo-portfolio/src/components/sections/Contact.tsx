@@ -31,7 +31,6 @@ export default function Contact() {
 
       <div className="mt-8 max-w-xl">
         <p className="text-terminal-text/70 text-sm leading-relaxed mb-8">
-          <span className="text-terminal-green/60 mr-2">{'>'}</span>
           I&apos;m always open to new opportunities, collaborations, and conversations. Feel free to
           reach out through any of the channels below.
         </p>
@@ -48,19 +47,19 @@ export default function Contact() {
             >
               <Icon
                 size={18}
-                className="text-terminal-green/60 group-hover:text-terminal-green transition-colors flex-shrink-0"
+                className="text-terminal-subtle group-hover:text-terminal-green transition-colors flex-shrink-0"
                 aria-hidden="true"
               />
               <div>
-                <p className="text-terminal-subtle text-xs font-mono tracking-widest uppercase mb-0.5">
+                <p className="text-terminal-subtle text-xs tracking-widest uppercase mb-0.5">
                   {label}
                 </p>
-                <p className="text-terminal-text/80 text-sm group-hover:text-terminal-green transition-colors">
+                <p className="text-terminal-text/80 text-sm group-hover:text-terminal-text transition-colors">
                   {value}
                 </p>
               </div>
-              <span className="ml-auto text-terminal-green/0 group-hover:text-terminal-green/50 transition-colors text-xs font-mono">
-                {'->'}
+              <span className="ml-auto text-terminal-subtle/0 group-hover:text-terminal-subtle transition-colors text-sm">
+                →
               </span>
             </a>
           ))}
