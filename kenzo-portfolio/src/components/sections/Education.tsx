@@ -1,20 +1,6 @@
 import SectionWrapper from '@/components/ui/SectionWrapper';
 import SkillBadge from '@/components/ui/SkillBadge';
-
-const COURSEWORK = [
-  'Artificial Intelligence',
-  'Machine Learning',
-  'Recommender Systems',
-  'Advanced Data Structures',
-  'Object-Oriented Design',
-  'Software Engineering',
-  'Algorithms',
-  'Operating Systems',
-  'Database',
-  'Computer Architecture',
-  'Data Science',
-  'Embedded System Design',
-];
+import { education } from '@/data/education';
 
 export default function Education() {
   return (
@@ -27,18 +13,18 @@ export default function Education() {
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-2 mb-4">
           <div>
             <h3 className="text-terminal-green font-bold text-base md:text-lg">
-              University of California, San Diego
+              {education.school}
             </h3>
             <p className="text-terminal-text/80 text-sm mt-0.5">
-              Bachelor of Science in Computer Science
+              {education.degree}
             </p>
             <span className="inline-block mt-1 px-2 py-0.5 text-xs font-mono font-semibold border border-teal-200/50 text-teal-200 rounded-sm">
-              Cum Laude
+              {education.honors}
             </span>
           </div>
           <div className="text-right flex-shrink-0">
-            <p className="text-terminal-subtle text-xs font-mono">Sept 2021 – Dec 2024</p>
-            <p className="text-terminal-green text-sm font-bold mt-0.5">GPA: 3.94 / 4.0</p>
+            <p className="text-terminal-subtle text-xs font-mono">{education.start} – {education.graduation}</p>
+            <p className="text-terminal-green text-sm font-bold mt-0.5">GPA: {education.gpa}</p>
           </div>
         </div>
 
@@ -47,7 +33,7 @@ export default function Education() {
             relevant coursework
           </p>
           <div className="flex flex-wrap gap-2">
-            {COURSEWORK.map((course) => (
+            {education.coursework.map((course) => (
               <SkillBadge key={course} name={course} />
             ))}
           </div>

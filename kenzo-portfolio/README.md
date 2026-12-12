@@ -4,6 +4,8 @@ A browser-based dragon flight world built with Next.js, React, TypeScript, and T
 
 ## Run locally
 
+On Windows, after installing dependencies, double-click `Start-Portfolio.cmd` in the repository root. Keep its terminal open while visiting [the local portfolio](http://localhost:3000/portfolio/). Closing the server terminal stops the local preview.
+
 ```sh
 npm ci
 npm run dev

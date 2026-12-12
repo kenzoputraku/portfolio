@@ -1,0 +1,22 @@
+export const education = {
+  school: 'University of California, San Diego',
+  degree: 'Bachelor of Science in Computer Science',
+  honors: 'Cum Laude',
+  gpa: '3.94 / 4.0',
+  start: 'Sept 2021',
+  graduation: 'Dec 2024',
+  coursework: [
+    'Artificial Intelligence',
+    'Machine Learning',
+    'Recommender Systems',
+    'Advanced Data Structures',
+    'Object-Oriented Design',
+    'Software Engineering',
+    'Algorithms',
+    'Operating Systems',
+    'Database',
+    'Computer Architecture',
+    'Data Science',
+    'Embedded System Design',
+  ],
+};

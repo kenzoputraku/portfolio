@@ -1,0 +1,250 @@
+/* The launcher sits between the wordmark and the introduction. */
+.guide-launch {
+  position: absolute;
+  z-index: 11;
+  top: clamp(88px, 12svh, 112px);
+  left: 4%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border-radius: 32px;
+}
+.guide-medallion {
+  position: relative;
+  padding: 2px;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #fff7df, #9de5d3);
+  box-shadow: 0 3px 16px #07223859, 0 0 0 4px #c4fdeb21;
+  transition: transform .22s ease;
+}
+.guide-portrait {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 50%;
+  border: 1px solid #132b34;
+}
+.guide-medallion::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  width: 13px;
+  height: 13px;
+  background: #9ff6d7;
+  border: 2px solid #173643;
+  border-radius: 50%;
+}
+.guide-bubble {
+  position: relative;
+  background: #f5f5e9;
+  color: #102f38;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 10px 15px;
+  border-radius: 17px 17px 17px 5px;
+  box-shadow: 0 4px 18px #08243635;
+  transition: transform .22s ease;
+  white-space: nowrap;
+}
+.guide-bubble::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  bottom: 7px;
+  border-right: 9px solid #f5f5e9;
+  border-top: 8px solid transparent;
+  border-bottom: 2px solid transparent;
+}
+.guide-launch:is(:hover, :focus-visible) .guide-medallion { transform: rotate(-6deg) scale(1.06); }
+.guide-launch:is(:hover, :focus-visible) .guide-bubble { transform: translateX(3px); }
+
+.guide-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto auto auto 4%;
+  width: min(404px, 92vw);
+  height: min(540px, 92dvh);
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  overflow: clip;
+  color: #eef5ee;
+  border: 1px solid #a5ddd354;
+  border-radius: 22px;
+  background: linear-gradient(160deg, #1c424b, #102b35 54%, #0f2732);
+  box-shadow: 0 28px 80px #020f2175;
+}
+.guide-dialog::backdrop {
+  background: #0214216b;
+  backdrop-filter: blur(4px);
+}
+.guide-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.guide-header {
+  display: flex;
+  align-items: center;
+  padding: 18px 14px 18px 20px;
+  border-bottom: 1px solid #b7e7d628;
+}
+.guide-header .guide-portrait { border: 1px solid var(--mint); }
+.guide-header > div { margin: 0 auto 0 13px; }
+.guide-header span {
+  display: block;
+  text-transform: uppercase;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .19em;
+  color: var(--mint);
+}
+.guide-header h2 {
+  font: 25px/1.25 Georgia, serif;
+  letter-spacing: -.025em;
+  color: var(--ivory);
+}
+.guide-icon, .guide-composer button {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.guide-icon:hover { background: #b7e7d620; }
+.guide-scroll {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #638985 transparent;
+  overflow-wrap: anywhere;
+}
+.guide-welcome { max-width: 32ch; }
+.guide-starters {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.guide-starters button, .guide-topics button {
+  background: #bddcd90a;
+  border: 1px solid #a3d9d145;
+  border-radius: 12px;
+  transition: background .2s, border-color .2s;
+}
+.guide-starters button {
+  padding: 0 14px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+}
+.guide-starters svg { color: var(--mint); flex-shrink: 0; }
+.guide-starters svg:last-child { margin-left: auto; }
+.guide-starters button:hover, .guide-topics button:hover {
+  border-color: #b7e7d6aa;
+  background: #b7e7d61c;
+}
+.guide-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+.guide-question, .guide-reply {
+  padding: 11px 15px;
+  max-width: 94%;
+  white-space: pre-line;
+}
+.guide-question {
+  align-self: flex-end;
+  border-radius: 17px 17px 4px;
+  background: #c2eddd;
+  color: #102c36;
+}
+.guide-reply {
+  align-self: flex-start;
+  border-radius: 17px 17px 17px 4px;
+  background: #254751;
+}
+.guide-reply .guide-story, .guide-links a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #a9f2df;
+  font-size: 13px;
+  font-weight: 550;
+}
+.guide-story, .guide-links { margin-top: 10px; }
+.guide-story:hover, .guide-links a:hover { text-decoration: underline; }
+.guide-links { display: flex; flex-wrap: wrap; gap: 9px 16px; }
+.guide-links a:first-child { width: 100%; }
+.guide-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 15px;
+  font-size: 12px;
+}
+.guide-topics button { padding: 7px 12px; border-radius: 22px; }
+.guide-composer {
+  margin: 0 16px 16px;
+  padding: 6px 7px 6px 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 26px;
+  background: #051e28a6;
+  border: 1px solid #9ec8c14a;
+}
+.guide-composer:focus-within { border-color: var(--mint); }
+.guide-composer input {
+  flex: 1;
+  min-width: 0;
+  color: #f1f8f5;
+  background: transparent;
+  outline: 0;
+}
+.guide-composer input::placeholder { color: #abbfc2; }
+.guide-composer button { background: var(--mint); color: #102d37; }
+.guide-panel button:focus-visible, .guide-panel a:focus-visible { outline-offset: 2px; }
+
+@media (min-width: 761px) and (max-height: 700px) {
+  .guide-launch { top: 80px; }
+}
+@media (max-width: 760px) {
+  /* Share the header row so the guide never covers the title or flight HUD. */
+  .world-header { align-items: flex-start; }
+  .world-brand { margin-left: 57px; }
+  .world-brand > svg, .world-brand-sub { display: none; }
+  .guide-launch {
+    top: 21px;
+    left: 6%;
+    align-items: flex-end;
+    pointer-events: none;
+  }
+  .guide-medallion, .guide-bubble { pointer-events: auto; }
+  .guide-bubble { font-size: 10px; padding: 5px 9px; }
+  .guide-portrait { width: 40px; height: 40px; }
+  .guide-dialog { margin: auto; height: min(540px, 94dvh); }
+  .guide-composer input { font-size: 16px; }
+  .guide-header { padding: 14px 9px 14px 16px; }
+  .guide-header h2 { font-size: 22px; }
+  .guide-scroll { padding: 16px; }
+}
+@media (max-width: 365px) {
+  .guide-bubble { padding-inline: 6px; }
+  .world-atlas-button .atlas-symbol { display: none; }
+  .world-atlas-button { padding-inline: 7px; }
+  .world-header-actions { gap: 4px; }
+  .guide-header > div { margin-left: 8px; }
+}

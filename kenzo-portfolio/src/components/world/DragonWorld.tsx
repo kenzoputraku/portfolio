@@ -10,9 +10,11 @@ import Education from '@/components/sections/Education';
 import Skills from '@/components/sections/Skills';
 import Contact from '@/components/sections/Contact';
 import FlightMusic from './FlightMusic';
+import DragonChat from './DragonChat';
 import './world.css';
+import './dragonChat.css';
 
-type Panel = DestinationId | 'atlas' | 'help' | null;
+type Panel = DestinationId | 'atlas' | 'help' | 'chat' | null;
 const sections = { about: About, experience: Experience, projects: Projects, education: Education, skills: Skills, contact: Contact };
 
 function WingMark() {
@@ -48,7 +50,7 @@ export default function DragonWorld() {
 
   const open = useCallback((id: Panel) => {
     setPanel(id);
-    if (id && id !== 'atlas' && id !== 'help') setVisited(previous => previous.includes(id) ? previous : [...previous, id]);
+    if (id && id !== 'atlas' && id !== 'help' && id !== 'chat') setVisited(previous => previous.includes(id) ? previous : [...previous, id]);
   }, []);
 
   useEffect(() => {
@@ -69,8 +71,9 @@ export default function DragonWorld() {
 
   useEffect(() => {
     engine?.pause(!!panel);
-    if (panel && !dialog.current?.open) dialog.current?.showModal();
-    if (!panel && dialog.current?.open) dialog.current?.close();
+    const showStory = panel && panel !== 'chat';
+    if (showStory && !dialog.current?.open) dialog.current?.showModal();
+    if (!showStory && dialog.current?.open) dialog.current?.close();
   }, [panel, engine]);
 
   useEffect(() => {
@@ -128,6 +131,8 @@ export default function DragonWorld() {
           <button className="world-atlas-button" onClick={() => open('atlas')}><span className="atlas-symbol" aria-hidden="true">⊹</span> The atlas <span className="world-key">M</span></button>
         </div>
       </header>
+
+      <DragonChat visible={panel === 'chat'} onNavigate={open} />
 
       {!flying && <section className="world-intro" aria-labelledby="world-title">
         <div className="world-eyebrow"><span /> AN INTERACTIVE PORTFOLIO</div>
