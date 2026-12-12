@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WeatherBlend } from './weather';
 import { createSky } from './sky';
 import { createSkyDragons } from './dragon';
 import { createIslandField } from './islands';
@@ -220,18 +221,24 @@ export function createScenery(scene: THREE.Scene, texture: THREE.Texture, compac
     [sun.color, '#dbe7ff'], [rim.color, '#779dff'], [cloudMat.color, '#4067aa'],
   ] as const;
   const colors = palette.map(([color, hex]) => ({ color, day: color.clone(), night: new THREE.Color(hex) }));
+  const stormFog = new THREE.Color('#7593a7'), warmFog = new THREE.Color('#f1d8cb');
+  const frostFog = new THREE.Color('#b5d8ed');
   return {
     field,
-    update(time: number, dt: number, camera: THREE.PerspectiveCamera, night: number) {
-      updateSky(camera, time, night);
+    update(time: number, dt: number, camera: THREE.PerspectiveCamera, night: number, weather: WeatherBlend) {
+      const { rain, mist, snow } = weather;
+      updateSky(camera, time, night, weather);
       updateDragons(time, camera, night);
       syncRocks(time);
       for (const entry of colors) entry.color.lerpColors(entry.day, entry.night, night);
-      ambient.intensity = 2.9 - night * 1.55;
-      sun.intensity = 3.4 - night * 2.25;
+      fog.color.lerp(stormFog, rain * (1 - .88 * night))
+        .lerp(warmFog, mist * (1 - .91 * night)).lerp(frostFog, snow * (1 - .88 * night));
+      ambient.intensity = (2.9 - night * 1.55) * (1 - .28 * rain);
+      sun.intensity = (3.4 - night * 2.25) * (1 - .76 * rain - .39 * snow - .24 * mist);
       rim.intensity = 2 + night * 0.65;
-      fog.density = .0014 + night * .0005;
-      cloudMat.opacity = .065 + night * .085;
+      fog.density = .0014 + night * .0005 + rain * .0027 + mist * .0058 + snow * .0024;
+      cloudMat.opacity = .065 + night * .085 + .24 * mist;
+      particles.material.opacity = .65 * (1 - rain - snow);
       islands.forEach((island, i) => {
         island.crystalGroup.position.y = 8.4 + Math.sin(time * 1.3 + i) * 0.5;
         island.crystalGroup.rotation.y = time * 0.18;

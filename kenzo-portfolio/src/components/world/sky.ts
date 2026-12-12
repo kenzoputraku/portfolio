@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { WeatherBlend } from './weather';
 
 // The sky moves with the camera, but never rotates with it. All distances here
 // are angular sizes on that sky, independent of the dragon's altitude.
@@ -233,6 +234,35 @@ export function createSky(scene: THREE.Scene, random: () => number) {
   }));
   dome.renderOrder = -10;
   sky.add(dome);
+  // Render the weather in front of the sky and planets, behind the islands.
+  const cover = { ...uniforms, rain: { value: 0 }, mist: { value: 0 }, snow: { value: 0 } };
+  const deck = new THREE.Mesh(dome.geometry, new THREE.ShaderMaterial({
+    uniforms: cover, transparent: true, depthWrite: false, side: THREE.BackSide,
+    vertexShader: dome.material.vertexShader,
+    fragmentShader: `
+      varying vec3 direction;
+      uniform float time, night, rain, mist, snow;
+      ${noise}
+      void main() {
+        vec3 d = normalize(direction);
+        vec2 wind = vec2(time*.042,time*.009);
+        vec2 uv = d.xz/(.48+abs(d.y)) + d.xy*.26;
+        float a = clouds(uv*3.-wind);
+        float billow = clouds(uv*6.+a*2.-wind*1.7);
+        float horizon = exp(-abs(d.y+.06)*4.);
+        float light = clamp(.28*horizon+.68*a+.6*billow-.23,0.,1.);
+        vec3 overcast = mix(vec3(.019,.038,.076),vec3(.25,.41,.52),light);
+        vec3 frost = mix(vec3(.085,.18,.30),vec3(.62,.79,.89),light);
+        vec3 fog = mix(vec3(.33,.37,.52),vec3(.97,.76,.58),horizon*.72+billow*.28);
+        vec3 color = rain*overcast + snow*frost + mist*fog;
+        color /= max(.001, rain+snow+mist);
+        color *= mix(vec3(1.), vec3(.085,.115,.23),night);
+        float opacity = rain*.992 + snow*.9 + mist*(.24+.72*horizon);
+        gl_FragColor = vec4(color,opacity);
+      }`,
+  }));
+  deck.renderOrder = -2;
+  sky.add(deck);
   const heavens = new THREE.Group();
   sky.add(heavens);
   scene.add(sky);
@@ -289,10 +319,14 @@ export function createSky(scene: THREE.Scene, random: () => number) {
   }
   const updateClouds = createCloudBanks(sky, uniforms.night, random);
   let aspect = 0;
-  return (camera: THREE.PerspectiveCamera, time: number, night: number) => {
+  return (camera: THREE.PerspectiveCamera, time: number, night: number, weather: WeatherBlend) => {
     sky.position.copy(camera.position);
     uniforms.time.value = time;
     uniforms.night.value = night;
+    deck.visible = weather.rain + weather.mist + weather.snow > .005;
+    cover.rain.value = weather.rain;
+    cover.mist.value = weather.mist;
+    cover.snow.value = weather.snow;
     heavens.visible = night > 0;
     updateClouds(time);
     if (camera.aspect !== aspect) {

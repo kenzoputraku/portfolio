@@ -8,6 +8,10 @@ import { createDragon } from './dragon';
 import { createPlasma } from './plasma';
 import { createImpacts } from './impacts';
 import { createFlightEffects } from './flightEffects';
+import { advanceLeg, planLeg, tourStops, APPROACH_SECONDS, type Leg } from './guidance';
+import { blendWeather, type Weather } from './weather';
+import { createPrecipitation } from './precipitation';
+import { createRainAudio } from './rainAudio';
 import type { Breakable } from './islands';
 import { createScenery, glowTexture, seededRandom } from './scenery';
 import { destinations, DestinationId } from './destinations';
@@ -17,6 +21,7 @@ export interface WorldTelemetry {
   speed: number; altitude: number; charge: number; charging: boolean;
   x: number; z: number; yaw: number; nearest: DestinationId; distance: number;
   target: DestinationId | null; hits: number; looping: boolean;
+  tour: { index: number; progress: number; holding: boolean } | null;
 }
 type Shot = {
   orb: ReturnType<typeof createPlasma>['charge'];
@@ -28,7 +33,7 @@ type Burst = { points: THREE.Points; velocity: Float32Array; age: number };
 const SHOT_LIFETIME = 3.2;
 const launchSpeed = (charge: number, speed: number) => 80 + charge * 32 + speed;
 
-export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, labelLayer: HTMLDivElement, onTelemetry: (value: WorldTelemetry) => void, onDiscover: (id: DestinationId) => void) {
+export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, labelLayer: HTMLDivElement, onTelemetry: (value: WorldTelemetry) => void, onDiscover: (id: DestinationId) => void, onVisit: (id: DestinationId) => void) {
   const compact = window.matchMedia('(max-width: 760px)').matches;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scene = new THREE.Scene();
@@ -49,12 +54,16 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
   const labels = createIslandLabels(labelLayer);
   const texture = glowTexture();
   const scenery = createScenery(scene, texture, compact);
+  const precipitation = createPrecipitation(scene, compact, reduced);
+  const weather = { rain: 0, mist: 0, snow: 0 };
+  let forecast: Weather = 'Clear', rainEnabled = true, weatherTime = 0;
+  let rainAudio: ReturnType<typeof createRainAudio> | undefined;
   const dragon = createDragon(); scene.add(dragon.root);
   const state = initialFlight();
   let loop: ReturnType<typeof startLoop> | null = null;
   const keys = new Set<string>();
   let flying = false, paused = false, destroyed = false;
-  let target: DestinationId | null = null, lastDiscovery: DestinationId | null = null;
+  let leg: Leg | null = null, lastDiscovery: DestinationId | null = null;
   let night = 0, nightTarget = 0;
   let orbit = 0, elevation = 0.28, dragging = false, dragX = 0, dragY = 0;
   let charging = false, chargeTime = 0, time = 0, telemetryTime = 0;
@@ -64,17 +73,26 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
   let effectsEnabled = true;
   let effects: ReturnType<typeof createFlightEffects> | undefined;
 
-  // Unlock on a flight gesture, before a collision can happen in a later frame.
-  function enableAudio() {
-    if (!effectsEnabled && !audible) return;
+  function syncRain() {
+    rainAudio?.set(forecast === 'Rain' && rainEnabled && !document.hidden ? (paused ? .45 : 1) : 0);
+  }
+
+  // A weather change can occur long after the visitor's first gesture.
+  function unlockAudio() {
     if (typeof AudioContext === 'undefined') return;
     try {
       sound ??= new AudioContext();
       if (sound.state !== 'running') void sound.resume().catch(() => {});
-      if (effectsEnabled) effects ??= createFlightEffects(sound);
+      rainAudio ??= createRainAudio(sound);
+      syncRain();
     } catch {
       // A browser may deny audio. Flight still works and the next gesture retries.
     }
+  }
+
+  function enableAudio() {
+    unlockAudio();
+    if (effectsEnabled && sound) effects ??= createFlightEffects(sound);
   }
 
   const plasma = createPlasma(scene);
@@ -111,6 +129,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
 
   function beginCharge() {
     if (!flying || paused || charging) return;
+    takeControl();
     enableAudio();
     charging = true;
     chargeTime = 0;
@@ -179,11 +198,46 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
 
   function cancelInput() { keys.clear(); cancelPointer(); }
   function cancelPointer() { cancelCharge(); dragging = false; }
+  function crystalDistance({ position: [x, y, z] }: typeof destinations[number]) {
+    return Math.hypot(state.x - x, state.y - y - 10, state.z - z);
+  }
+  function takeControl() {
+    if (!leg) return;
+    // Leaving a route can happen while still inside the previous island's crystal.
+    lastDiscovery = destinations.find(item => crystalDistance(item) < 24)?.id ?? null;
+    leg = null;
+    state.speed = Math.min(32, state.speed);
+    telemetryTime = 1;
+  }
+  function navigate(destination: typeof destinations[number], stop: number | null = null) {
+    enableAudio();
+    if (loop) { state.pitch = 0; state.roll = 0; loop = null; }
+    while (shots.length) removeShot(shots.length - 1);
+    cancelInput();
+    flying = true; paused = false; lastDiscovery = null; orbit = 0; elevation = .28;
+    leg = planLeg(state, destination, stop);
+    telemetryTime = 1;
+    canvas.focus({ preventScroll: true });
+  }
+  function nextStop() {
+    if (!leg) return;
+    const { destination, stop } = leg;
+    if (stop !== null && stop + 1 < tourStops.length) {
+      leg = planLeg(state, tourStops[stop + 1].destination, stop + 1);
+    } else {
+      lastDiscovery = destination.id;
+      leg = null;
+      paused = true; state.speed = 0;
+      cancelInput();
+      onDiscover(destination.id);
+    }
+    telemetryTime = 1;
+  }
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyQ', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   function keyDown(event: KeyboardEvent) {
     if (!flying || paused || (event.target as HTMLElement)?.matches('input, textarea, select')) return;
     if (!event.repeat) enableAudio();
-    if (controls.has(event.code)) { event.preventDefault(); keys.add(event.code); target = null; }
+    if (controls.has(event.code)) { event.preventDefault(); takeControl(); keys.add(event.code); }
     if (event.code === 'KeyR') { orbit = 0; elevation = 0.28; }
   }
   function keyUp(event: KeyboardEvent) { keys.delete(event.code); }
@@ -206,7 +260,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     if (renderer.domElement.hasPointerCapture(event.pointerId)) renderer.domElement.releasePointerCapture(event.pointerId);
   }
   function contextMenu(event: Event) { event.preventDefault(); }
-  function visibility() { cancelInput(); previous = performance.now(); }
+  function visibility() { cancelInput(); previous = performance.now(); syncRain(); }
   function resize() {
     const width = host.clientWidth, height = host.clientHeight;
     camera.aspect = width / Math.max(1, height); camera.updateProjectionMatrix();
@@ -220,6 +274,9 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     labels.resize(width, height);
   }
   const observer = new ResizeObserver(resize); observer.observe(host); resize();
+  window.addEventListener('pointerdown', unlockAudio, true);
+  window.addEventListener('pointerup', unlockAudio, true);
+  window.addEventListener('keydown', unlockAudio, true);
   window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp); window.addEventListener('blur', cancelInput);
   document.addEventListener('visibilitychange', visibility);
   const canvas = renderer.domElement;
@@ -228,14 +285,21 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
   function frame(now: number) {
     if (destroyed) return;
     raf = requestAnimationFrame(frame);
-    const dt = Math.min((now - previous) / 1000, 0.05); previous = now;
+    const elapsed = Math.max(0, (now - previous) / 1000); previous = now;
+    const dt = Math.min(elapsed, .05);
     if (document.hidden) return;
-    const active = flying && !paused;
+    const active = flying && !paused && !leg?.holding;
+    blendWeather(weather, forecast, elapsed);
+    if (!paused && (!reduced || flying)) weatherTime += Math.min(.12, elapsed);
     const beforeHits = scenery.field.hits;
     if (!paused && (!reduced || flying)) time += dt;
     if (active) {
-      const destination = destinations.find(d => d.id === target);
-      if (loop) {
+      if (leg) {
+        const before = leg.elapsed;
+        const arrived = advanceLeg(state, leg, elapsed);
+        if (leg.stop !== null && before < APPROACH_SECONDS && leg.elapsed >= APPROACH_SECONDS) onVisit(leg.destination.id);
+        if (arrived) nextStop();
+      } else if (loop) {
         const finished = advanceLoop(state, loop, keys, dt);
         // Move the circle outward if a solid cliff blocks the pull-up.
         temp.set(state.x, state.y, state.z);
@@ -246,8 +310,8 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
         loop.origin.z += state.z - temp.z;
         if (finished) loop = null;
       } else {
-        advanceFlight(state, keys, dt, destination ? [destination.position[0], destination.position[1] + 10, destination.position[2]] : null);
-        const broken = scenery.field.collide(state, destination ? 'guided' : 'free');
+        advanceFlight(state, keys, dt);
+        const broken = scenery.field.collide(state);
         if (broken) shatter(broken);
         else if (scenery.field.hits > beforeHits) impacts.blast(temp.set(state.x, state.y, state.z), 5);
       }
@@ -261,16 +325,23 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     if (flying) {
       // Frame the entire loop from the side. Keep the horizon level, even upside down.
       const anchor = loop?.origin ?? state;
-      const normalDistance = (boost ? 1.15 : 1) * Math.max(20, 19.5 / camera.aspect);
+      const normalDistance = (boost ? 1.15 : 1) * Math.max(leg ? 27 : 20, 19.5 / camera.aspect);
       const distance = THREE.MathUtils.lerp(normalDistance, Math.max(38, 34 / camera.aspect), flourish);
       const angle = elevation - .2 * Math.max(0, 1 - 20 / distance);
       const side = Math.sin(orbit) < 0 ? -1 : 1;
       // Let the shockwave bloom in view before swinging to the side.
       const swing = !reduced && loop ? THREE.MathUtils.smoothstep(loop.elapsed, .26, .93) * flourish : 0;
-      const azimuth = state.yaw + orbit + angleDifference(side * 1.15, orbit) * swing;
+      // Track slightly to one side on tour so the crystal stays beside the dragon.
+      const touring = leg && leg.stop !== null;
+      const framing = leg && !reduced ? THREE.MathUtils.smoothstep(leg.elapsed / leg.duration, .18, .64) : 0;
+      const offset = touring ? framing * (narrow ? .44 : .68) : 0;
+      const azimuth = state.yaw + orbit + offset + angleDifference(side * 1.15, orbit) * swing;
       desiredCamera.set(anchor.x + Math.sin(azimuth) * distance * Math.cos(angle), anchor.y + 2 + Math.sin(angle) * distance, anchor.z + Math.cos(azimuth) * distance * Math.cos(angle));
       const lead = 7 * (1 - flourish);
       look.set(anchor.x - Math.sin(state.yaw) * lead, anchor.y + 4.3 + 6.1 * flourish, anchor.z - Math.cos(state.yaw) * lead);
+      if (touring) look.y -= narrow ? 5.8 : 4;
+      look.y -= framing * 3.8;
+      desiredCamera.y += framing * 4;
     } else {
       const introOffset = narrow ? 0 : -9;
       desiredCamera.set(state.x + introOffset, state.y + (narrow ? 17 : 12), state.z + introDistance);
@@ -281,8 +352,9 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
       cameraLook.copy(look);
       firstFrame = false;
     }
-    camera.position.lerp(desiredCamera, 1 - Math.exp(-(loop ? 8 : 3) * dt));
-    cameraLook.lerp(look, 1 - Math.exp(-(loop ? 8 : 4) * dt)); camera.lookAt(cameraLook);
+    const cameraStep = leg ? elapsed : dt;
+    camera.position.lerp(desiredCamera, 1 - Math.exp(-(loop ? 8 : 3) * cameraStep));
+    cameraLook.lerp(look, 1 - Math.exp(-(loop ? 8 : 4) * cameraStep)); camera.lookAt(cameraLook);
     const kick = impacts.update(active ? dt : 0, camera);
     camera.fov = damp(camera.fov, (boost && active ? 65 : 55) + 6 * kick, kick > .01 ? 15 : 2, dt);
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
@@ -379,8 +451,9 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     }
     const scored = scenery.field.hits > beforeHits;
     if (scored && !loop) loop = startLoop(state);
-    scenery.update(time, paused || (reduced && !flying) ? 0 : dt, camera, night);
-    if (loop && !charging) crosshair.style.visibility = 'hidden';
+    scenery.update(time, paused || (reduced && !flying) ? 0 : dt, camera, night, weather);
+    precipitation(weatherTime, weather);
+    if (leg || (loop && !charging)) crosshair.style.visibility = 'hidden';
     else if (active) {
       // Project the actual flight path even when banking or orbiting the camera.
       dragon.mouth.getWorldPosition(muzzle);
@@ -394,44 +467,49 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
       crosshair.style.top = `${50 - aim.y * 50}%`;
       crosshair.classList.toggle('on-target', !!hit?.broken);
     }
-    if (sound && soundGain) soundGain.gain.setTargetAtTime(audible && active ? 0.02 + state.speed * 0.001 : 0, sound.currentTime, 0.2);
+    if (sound && soundGain) soundGain.gain.setTargetAtTime(audible && active ? 0.02 + Math.min(46, state.speed) * 0.001 : 0, sound.currentTime, 0.2);
 
-    telemetryTime += dt;
+    telemetryTime += elapsed;
     if (scored || telemetryTime > 0.1) {
       telemetryTime = 0;
-      const distances = destinations.map(d => Math.hypot(state.x - d.position[0], state.y - d.position[1] - 10, state.z - d.position[2]));
+      const distances = destinations.map(crystalDistance);
       const nearestIndex = distances.indexOf(Math.min(...distances));
       const nearest = destinations[nearestIndex];
       if (lastDiscovery && distances[destinations.findIndex(d => d.id === lastDiscovery)] > 24) lastDiscovery = null;
-      if (active && !loop && distances[nearestIndex] < 12 && lastDiscovery !== nearest.id) {
-        lastDiscovery = nearest.id; target = null; paused = true; state.speed = 0; cancelInput(); onDiscover(nearest.id);
+      if (active && !paused && !leg && !loop && distances[nearestIndex] < 12 && lastDiscovery !== nearest.id) {
+        lastDiscovery = nearest.id; paused = true; state.speed = 0; cancelInput(); onDiscover(nearest.id);
       }
-      onTelemetry({ speed: state.speed, altitude: state.y, charge, charging, x: state.x, z: state.z, yaw: state.yaw, nearest: nearest.id, distance: distances[nearestIndex], target, hits: scenery.field.hits, looping: !!loop });
+      const tour = leg && leg.stop !== null ? { index: leg.stop, progress: leg.elapsed / leg.duration, holding: leg.holding } : null;
+      onTelemetry({ speed: state.speed, altitude: state.y, charge, charging, x: state.x, z: state.z, yaw: state.yaw, nearest: nearest.id, distance: distances[nearestIndex], target: leg?.destination.id ?? null, tour, hits: scenery.field.hits, looping: !!loop });
     }
     composer.render();
-    labels.render(renderer, camera, flying, target);
+    labels.render(renderer, camera, flying, leg?.destination.id ?? null, leg ? dragon.root.position : undefined);
   }
   raf = requestAnimationFrame(frame);
 
   return {
     setNight(value: boolean) { nightTarget = Number(value); },
+    setWeather(value: Weather, rainSound: boolean) { forecast = value; rainEnabled = rainSound; syncRain(); },
     start() {
       if (flying) return;
       enableAudio();
       flying = true; paused = false; state.speed = 12; cancelInput(); canvas.focus({ preventScroll: true });
     },
-    pause(value: boolean) { paused = value; cancelInput(); },
+    pause(value: boolean) { paused = value; cancelInput(); syncRain(); },
     travel(id: DestinationId) {
-      enableAudio();
-      if (loop) { state.pitch = 0; state.roll = 0; loop = null; }
-      flying = true; paused = false; target = id; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); canvas.focus({ preventScroll: true });
+      const destination = destinations.find(item => item.id === id);
+      if (destination) navigate(destination);
     },
+    startTour() { navigate(tourStops[0].destination, 0); },
+    toggleTour() { if (leg && leg.stop !== null) { leg.holding = !leg.holding; telemetryTime = 1; } },
+    skipStop: nextStop,
+    takeControl,
     reset() {
       loop = null;
       while (shots.length) removeShot(shots.length - 1);
-      Object.assign(state, initialFlight()); target = null; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); trails.forEach(t => { t.initialized = false; });
+      Object.assign(state, initialFlight()); leg = null; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); trails.forEach(t => { t.initialized = false; });
     },
-    control(code: string, held: boolean) { target = null; if (held) keys.add(code); else keys.delete(code); },
+    control(code: string, held: boolean) { if (held) { takeControl(); keys.add(code); } else keys.delete(code); },
     charge(held: boolean) { if (held) beginCharge(); else releaseCharge(); },
     cancelCharge,
     setEffects(enabled: boolean) {
@@ -454,6 +532,10 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     },
     destroy() {
       destroyed = true; cancelAnimationFrame(raf); observer.disconnect();
+      window.removeEventListener('pointerdown', unlockAudio, true);
+      window.removeEventListener('pointerup', unlockAudio, true);
+      window.removeEventListener('keydown', unlockAudio, true);
+      rainAudio?.dispose();
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', cancelInput); document.removeEventListener('visibilitychange', visibility);
       canvas.removeEventListener('pointerdown', pointerDown); canvas.removeEventListener('pointermove', pointerMove); canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', cancelPointer); canvas.removeEventListener('lostpointercapture', cancelPointer); canvas.removeEventListener('contextmenu', contextMenu);
       labels.dispose();

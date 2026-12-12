@@ -62,3 +62,34 @@ test('off-topic and unlisted personal details get a fallback', () => {
   assert.equal(ask('How is the weather?').section, undefined);
   assert.match(ask('What is his phone number?').text, /isn’t listed/);
 });
+
+test('recruiter questions give specific answers and leave flight up to the visitor', () => {
+  for (const [question, content] of [
+    ['Why should we hire Kenzo?', /Stream Connect.*2 to 50.*mentored/],
+    ['What distributed systems experience does he have?', /Spark.*EMR.*checkpoints.*Kafka/],
+    ['What was his most challenging engineering problem?', /Kafka.*expired.*retention/],
+    ['Summarize his experience in 30 seconds.', /Amazon S3.*ServiceNow.*UC San Diego/],
+  ]) {
+    const answer = ask(question);
+    assert.equal(answer.section, 'experience', question);
+    assert.match(answer.text, content, question);
+    assert.equal(answer.flyTo, undefined);
+    for (const topic of answer.followUps) assert.ok(ask(topic, answer).section, topic);
+  }
+  assert.ok(ask('30-second summary').text.split(/\s+/).length <= 75);
+});
+
+test('guide follows explicit flight directions, including contextual destinations', () => {
+  for (const [question, section] of [
+    ['Take me to his AWS experience.', 'experience'],
+    ['Could you please fly me to his About Me island?', 'about'],
+    ['Visit the Projects island', 'projects'],
+    ['Go to education', 'education'],
+    ['Bring me to his skills', 'skills'],
+    ['Fly the dragon over to Contact', 'contact'],
+  ]) assert.equal(ask(question).flyTo, section, question);
+  assert.equal(ask('Fly there', ask('What did he study?')).flyTo, 'education');
+  assert.equal(ask('Where did Kenzo go to school?').flyTo, undefined);
+  assert.equal(ask('Take me to the moon').flyTo, undefined);
+  assert.equal(ask('Fly there').flyTo, undefined);
+});

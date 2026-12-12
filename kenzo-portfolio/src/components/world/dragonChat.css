@@ -185,6 +185,7 @@
   font-weight: 550;
 }
 .guide-story, .guide-links { margin-top: 10px; }
+.guide-destinations { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .guide-story:hover, .guide-links a:hover { text-decoration: underline; }
 .guide-links { display: flex; flex-wrap: wrap; gap: 9px 16px; }
 .guide-links a:first-child { width: 100%; }

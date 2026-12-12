@@ -9,6 +9,7 @@ export interface PortfolioAnswer {
   text: string;
   section?: DestinationId;
   followUps?: string[];
+  flyTo?: DestinationId;
 }
 
 const current = experiences.find(job => job.period.includes('Present'));
@@ -50,13 +51,40 @@ function normalize(value: string) {
 
 // Only public portfolio facts are returned. Questions stay in the browser.
 export function answerPortfolio(question: string, previous?: PortfolioAnswer): PortfolioAnswer {
-  let q = normalize(question);
+  const q = normalize(question);
+  // Match a request to move without redirecting questions like "Where did he go to school?"
+  const command = q.replace(/^(?:hey |hi |dragon |please |can you |could you |would you |can we |lets |i want to |id like to )+/, '');
+  const navigate = /^(?:take|fly|bring|guide|lead|send|navigate|go|travel|head) (?:me |us |the dragon )?(?:straight |directly |over )?(?:to|there)\b|^visit\b/.test(command);
+  if (!navigate) return respond(q, previous);
+  const answer = /\babout (me|island|page)\b|\bto (the )?about$/.test(command) ? about : respond(command, previous);
+  const section = /\bthere\b/.test(command) ? previous?.section : answer.section;
+  if (!section) return { text: 'Which island should we fly to?', followUps: ['Fly to experience', 'Fly to projects', 'Fly to education', 'Fly to contact'] };
+  return { ...answer, section, flyTo: section, text: 'Let’s fly to the ' + section + ' island.' };
+}
+
+function respond(q: string, previous?: PortfolioAnswer): PortfolioAnswer {
   if (/^(?:tell me |show me |any |what |can you tell me )?(more|more details|else|details|go on|elaborate|what did he do there)$/.test(q)) {
     q = normalize(previous?.followUps?.[0] ?? 'about Kenzo');
   }
 
   if (/\b(phone|home address|salary|compensation|private|birthday|age|visa)\b/.test(q)) {
     return { ...contact, text: 'That detail isn’t listed in Kenzo’s portfolio. You can ask him directly.' };
+  }
+  if (/\b(why .*(hire|recruit|choose|consider)|why kenzo|good fit|strong candidate|stands? out|strengths?)\b/.test(q)) {
+    return experience('Kenzo has taken backend features from design through testing, release and customer support. At ServiceNow, he owned the Stream Connect Store app as adoption grew from 2 to 50 customers. He built 9 schema registry endpoints with 58 integration tests and mentored three engineers moving into development. He now works on distributed storage at AWS.',
+      ['Distributed systems', 'Hardest problem', 'Contact']);
+  }
+  if (/\b(hardest|toughest|biggest|challeng\w*|difficult|complex problem|debugg\w*|consumer lag)\b/.test(q)) {
+    return experience('One challenging problem was a Kafka stream that stalled under heavy load. Kenzo reproduced the stall and found that messages expired before consumers could read them. Extending retention cleared the backlog. He also added per-stream polling controls so one busy stream could be tuned without restarting other consumers.',
+      ['Direct Kafka', 'S3 Lifecycle', 'Why hire Kenzo?']);
+  }
+  if (/\b(distributed (systems?|computing|storage)|large scale|scalability|data pipelines?|backend experience)\b/.test(q)) {
+    return experience('At AWS, Kenzo uses Apache Spark on Amazon EMR to find expired S3 objects and queue them for deletion. His team is adding checkpoints so workers can resume after failures. At ServiceNow, he built change data capture for Kafka and investigated consumer lag under load.',
+      ['S3 Lifecycle', 'Hardest problem', 'Take me to AWS']);
+  }
+  if (/\b(summar\w*|30 ?s|30 seconds?|thirty seconds?|elevator pitch|quick (overview|intro|bio)|in a nutshell|tldr)\b/.test(q)) {
+    return experience('Kenzo Ku is a software engineer on Amazon S3 in Seattle. He works on server access logging and S3 Lifecycle. Previously, he helped grow ServiceNow’s Stream Connect from 2 to 50 customers, built Kafka features and developed an AI troubleshooting agent. He graduated cum laude in computer science from UC San Diego.',
+      ['Distributed systems', 'Hardest problem', 'Projects', 'Skills']);
   }
   if (/\b(contact\w*|e ?mail\w*|mail|reach|in touch|linked ?in|github|git hub|socials?|connect with|hire|hiring|available|collaborate|opportunities|resume|cv)\b/.test(q)) {
     return contact;

@@ -11,8 +11,10 @@ import Skills from '@/components/sections/Skills';
 import Contact from '@/components/sections/Contact';
 import FlightMusic from './FlightMusic';
 import DragonChat from './DragonChat';
+import { TourButton, TourPanel, WeatherControl } from './SkyControls';
 import './world.css';
 import './dragonChat.css';
+import './skyControls.css';
 
 type Panel = DestinationId | 'atlas' | 'help' | 'chat' | null;
 const sections = { about: About, experience: Experience, projects: Projects, education: Education, skills: Skills, contact: Contact };
@@ -48,10 +50,13 @@ export default function DragonWorld() {
   useEffect(() => { engine?.setNight(night); }, [night, engine]);
   useEffect(() => { if (flying) engine?.start(); }, [flying, engine]);
 
+  const visit = useCallback((id: DestinationId) => {
+    setVisited(previous => previous.includes(id) ? previous : [...previous, id]);
+  }, []);
   const open = useCallback((id: Panel) => {
     setPanel(id);
-    if (id && id !== 'atlas' && id !== 'help' && id !== 'chat') setVisited(previous => previous.includes(id) ? previous : [...previous, id]);
-  }, []);
+    if (id && id !== 'atlas' && id !== 'help' && id !== 'chat') visit(id);
+  }, [visit]);
 
   useEffect(() => {
     let disposed = false;
@@ -59,7 +64,7 @@ export default function DragonWorld() {
     import('./engine').then(({ createWorld }) => {
       if (disposed || !host.current || !crosshair.current || !labelLayer.current) return;
       try {
-        world = createWorld(host.current, crosshair.current, labelLayer.current, setTelemetry, id => open(id));
+        world = createWorld(host.current, crosshair.current, labelLayer.current, setTelemetry, open, visit);
         setEngine(world);
       } catch (exception) {
         console.error('The flight world could not initialize:', exception);
@@ -67,12 +72,13 @@ export default function DragonWorld() {
       }
     }).catch(() => { if (!disposed) setError(true); });
     return () => { disposed = true; world?.destroy(); };
-  }, [open]);
+  }, [open, visit]);
 
   useEffect(() => {
     engine?.pause(!!panel);
     const showStory = panel && panel !== 'chat';
     if (showStory && !dialog.current?.open) dialog.current?.showModal();
+    if (showStory && dialog.current) dialog.current.scrollTop = 0;
     if (!showStory && dialog.current?.open) dialog.current?.close();
   }, [panel, engine]);
 
@@ -90,7 +96,13 @@ export default function DragonWorld() {
   }, [open, panel, ready]);
 
   function begin() { engine?.start(); setFlying(true); setPanel(null); }
-  function travel(id: DestinationId) { setFlying(true); setPanel(null); engine?.travel(id); }
+  const travel = useCallback((id: DestinationId) => {
+    if (!engine) { open(id); return; }
+    setFlying(true);
+    setPanel(null);
+    engine.travel(id);
+  }, [engine, open]);
+  function tour() { setFlying(true); setPanel(null); engine?.startTour(); }
   function touchControl(code: string, held: boolean) { engine?.control(code, held); }
 
   const destination = destinations.find(d => d.id === panel);
@@ -99,7 +111,7 @@ export default function DragonWorld() {
   const selectedIndex = destinations.findIndex(d => d.id === panel);
 
   return (
-    <main className={`sky-world ${flying ? 'is-flying' : 'is-intro'} ${night ? 'is-night' : ''} ${showMusic ? 'has-music' : ''} ${error ? 'world-fallback' : ''}`}>
+    <main className={`sky-world ${flying ? 'is-flying' : 'is-intro'} ${night ? 'is-night' : ''} ${showMusic ? 'has-music' : ''} ${error ? 'world-fallback' : ''} ${telemetry?.tour ? 'is-touring' : ''}`}>
       <div ref={host} className="world-canvas" onPointerEnter={() => {
         // Restore flight keys when returning from the embedded music controls.
         if (flying && document.activeElement instanceof HTMLIFrameElement) {
@@ -120,6 +132,7 @@ export default function DragonWorld() {
           <button onClick={() => open('contact')}>Say hello <span aria-hidden="true">↗</span></button>
         </nav>
         <div className="world-header-actions">
+          <WeatherControl engine={engine} night={night} />
           <button className="world-sky-toggle" disabled={!ready} onClick={() => setNight(value => !value)}
             aria-label="Night mode" aria-pressed={night} aria-keyshortcuts="N" title={night ? 'Switch to daylight (N)' : 'Switch to night (N)'}>
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -128,11 +141,11 @@ export default function DragonWorld() {
             </svg>
             <span>{night ? 'Day mode' : 'Night mode'}</span><span className="world-key">N</span>
           </button>
-          <button className="world-atlas-button" onClick={() => open('atlas')}><span className="atlas-symbol" aria-hidden="true">⊹</span> The atlas <span className="world-key">M</span></button>
+          <button className="world-atlas-button" aria-label="The atlas" onClick={() => open('atlas')}><span className="atlas-symbol" aria-hidden="true">⊹</span><span>The atlas</span><span className="world-key">M</span></button>
         </div>
       </header>
 
-      <DragonChat visible={panel === 'chat'} onNavigate={open} />
+      <DragonChat visible={panel === 'chat'} onNavigate={open} onFly={ready ? travel : undefined} />
 
       {!flying && <section className="world-intro" aria-labelledby="world-title">
         <div className="world-eyebrow"><span /> AN INTERACTIVE PORTFOLIO</div>
@@ -140,6 +153,7 @@ export default function DragonWorld() {
         <p>I’m Kenzo, a software engineer with a curious mind.<br className="desktop-break" /> Come explore the things I build, one island at a time.</p>
         <div className="world-intro-actions">
           <button className="world-primary" onClick={begin} disabled={!ready || error}><WingMark />{error ? 'Flight unavailable' : ready ? 'Begin the adventure' : 'Preparing your dragon…'}<span aria-hidden="true">↗</span></button>
+          <TourButton start={tour} ready={ready} />
           <button className="world-text-button" onClick={() => open('atlas')}>Just the portfolio <span aria-hidden="true">→</span></button>
         </div>
         {error ? <p className="world-small-note" role="status">This browser couldn’t start the 3D world. Every portfolio section is still available in the atlas.</p> : <p className="world-small-note"><span className="world-tiny-star" aria-hidden="true">✧</span> Your dragon is ready. There’s a whole world to discover.</p>}
@@ -156,8 +170,10 @@ export default function DragonWorld() {
         <div ref={crosshair} className="world-crosshair" hidden={!flying}><i /></div>
       </div>
       {flying && <>
+        {telemetry?.tour && engine && <TourPanel tour={telemetry.tour} engine={engine} open={open} />}
         <div className={`world-flight-status ${telemetry?.looping ? 'is-looping' : ''}`} role="status">
           <span className="world-status-light" />
+          {telemetry?.target && !telemetry.tour && <button className="cancel-route" onClick={engine?.takeControl} aria-label="Cancel guided flight" title="Cancel guided flight">×</button>}
           {telemetry?.looping ? 'Victory loop' : telemetry?.target ? `Flying to ${destinations.find(d => d.id === telemetry.target)?.title}` : 'Free flight'}
           <span className="world-status-divider" />
           <span className="world-hits">
@@ -193,7 +209,7 @@ export default function DragonWorld() {
       </>}
 
       <footer className="world-footer">
-        <div className="world-discovery"><span className="world-discovery-count">{String(visited.length).padStart(2, '0')}<span> / 06</span></span><div><strong>ISLANDS DISCOVERED</strong><span>{flying ? 'Fly close to a crystal to open its story.' : 'Six islands. A few stories. Endless curiosity.'}</span></div></div>
+        <div className="world-discovery"><span className="world-discovery-count">{String(visited.length).padStart(2, '0')}<span> / 06</span></span><div><strong>ISLANDS DISCOVERED</strong><span>{telemetry?.tour ? 'Steer at any time to take control.' : flying ? 'Fly close to a crystal to open its story.' : 'Six islands. A few stories. Endless curiosity.'}</span></div></div>
         {showMusic && <FlightMusic />}
         <div className="world-footer-controls">
           {flying && <button onClick={() => setLabels(v => !v)} aria-pressed={labels}>{labels ? 'Hide labels' : 'Show labels'}</button>}
@@ -226,7 +242,10 @@ export default function DragonWorld() {
           {panel === 'atlas' && <>
             <div className="world-dialog-heading"><span className="world-eyebrow">CHOOSE YOUR NEXT CHAPTER</span><h2 id="world-dialog-title">A world to <em>explore.</em></h2><p>Follow your curiosity. Fly to an island, or open its story right here.</p></div>
             <div className="world-atlas-grid">{destinations.map((item, i) => <article key={item.id} style={{ '--island-color': item.color } as React.CSSProperties} className="world-island-card"><div className="island-card-heading"><span>0{i + 1}</span><Diamond color={item.color} /><span>{visited.includes(item.id) ? 'DISCOVERED' : 'UNEXPLORED'}</span></div><p>{item.name}</p><h3>{item.title}</h3><div className="island-card-actions"><button onClick={() => open(item.id)}>Open story <span aria-hidden="true">↗</span></button><button disabled={!ready || error} onClick={() => travel(item.id)} aria-label={`Fly to ${item.title}`}><WingMark /> Fly here</button></div></article>)}</div>
-            <p className="world-atlas-footnote">No flying required. This entire portfolio is accessible from the atlas.</p>
+            <div className="atlas-tour">
+              <TourButton start={tour} ready={ready} />
+              <p className="world-atlas-footnote">Visit all six islands automatically. Steer at any time to take control.</p>
+            </div>
           </>}
           {panel === 'help' && <>
             <div className="world-dialog-heading"><span className="world-eyebrow">GET TO KNOW YOUR DRAGON</span><h2 id="world-dialog-title">A little flight <em>school.</em></h2><p>Keep moving, follow the glow, and see where your curiosity takes you.</p></div>

@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { memo, useEffect, useRef, useState } from 'react';
-import { FiArrowRight, FiArrowUp, FiBookOpen, FiBriefcase, FiCode, FiCompass, FiGithub, FiLinkedin, FiMail, FiRotateCcw, FiX } from 'react-icons/fi';
+import { FiArrowRight, FiArrowUp, FiBookOpen, FiBriefcase, FiClock, FiNavigation, FiGithub, FiLinkedin, FiMail, FiRotateCcw, FiX } from 'react-icons/fi';
 import { OWNER } from '@/lib/constants';
 import { answerPortfolio, type PortfolioAnswer } from '@/lib/portfolioChat';
 import { destinations, type DestinationId } from './destinations';
@@ -10,13 +10,14 @@ import { destinations, type DestinationId } from './destinations';
 type ChatProps = {
   visible: boolean;
   onNavigate: (panel: 'chat' | DestinationId | null) => void;
+  onFly?: (id: DestinationId) => void;
 };
 
 const prompts = [
-  { icon: FiBriefcase, question: 'Where has Kenzo worked?' },
+  { icon: FiClock, question: 'Summarize his experience in 30 seconds' },
+  { icon: FiBriefcase, question: 'Why should we hire Kenzo?' },
   { icon: FiBookOpen, question: 'What did he study?' },
-  { icon: FiCode, question: 'What projects has he built?' },
-  { icon: FiCompass, question: 'What are his skills?' },
+  { icon: FiNavigation, question: 'Take me to his AWS experience' },
   { icon: FiMail, question: 'How can I contact him?' },
 ];
 
@@ -34,21 +35,27 @@ function ContactLinks() {
   );
 }
 
-function Reply({ answer, onNavigate }: { answer: PortfolioAnswer; onNavigate: ChatProps['onNavigate'] }) {
+function Reply({ answer, onNavigate, onFly }: { answer: PortfolioAnswer } & Omit<ChatProps, 'visible'>) {
   const destination = destinations.find(item => item.id === answer.section);
   return (
     <div className="guide-reply">
       <span className="sr-only">Dragon: </span>{answer.text}
-      {answer.section === 'contact' ? <ContactLinks /> : destination && (
-        <button className="guide-story" onClick={() => onNavigate(destination.id)}>
-          View {destination.title.toLowerCase()} <FiArrowRight aria-hidden />
-        </button>
+      {answer.section === 'contact' && <ContactLinks />}
+      {destination && (
+        <div className="guide-destinations">
+          <button className="guide-story" onClick={() => onNavigate(destination.id)}>
+            View {destination.title.toLowerCase()} <FiArrowRight aria-hidden />
+          </button>
+          {onFly && <button className="guide-story" onClick={() => onFly(destination.id)}>
+            <FiNavigation aria-hidden /> Fly there
+          </button>}
+        </div>
       )}
     </div>
   );
 }
 
-function DragonChat({ visible, onNavigate }: ChatProps) {
+function DragonChat({ visible, onNavigate, onFly }: ChatProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -71,8 +78,13 @@ function DragonChat({ visible, onNavigate }: ChatProps) {
   function ask(value: string) {
     const question = value.trim();
     if (!question) return;
-    setChat([...chat, { question, answer: answerPortfolio(question, last) }]);
+    const answer = answerPortfolio(question, last);
+    setChat([...chat, { question, answer }]);
     setDraft('');
+    if (answer.flyTo) {
+      (onFly ?? onNavigate)(answer.flyTo);
+      return;
+    }
     if (window.matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true });
   }
 
@@ -110,7 +122,7 @@ function DragonChat({ visible, onNavigate }: ChatProps) {
               {chat.map(({ question, answer }, index) => (
                 <div className="guide-turn" key={index}>
                   <div className="guide-question"><span className="sr-only">You: </span>{question}</div>
-                  <Reply answer={answer} onNavigate={onNavigate} />
+                  <Reply answer={answer} onNavigate={onNavigate} onFly={onFly} />
                 </div>
               ))}
             </div>

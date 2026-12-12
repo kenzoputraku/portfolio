@@ -16,6 +16,9 @@ function worldModuleUrl(name) {
 const worldModule = name => import(worldModuleUrl(name));
 const { initialFlight, advanceFlight, chargeFraction, fireballRadius, startLoop, advanceLoop, LOOP_RADIUS, LOOP_SECONDS } = await worldModule('flight');
 const { destinations } = await worldModule('destinations');
+const { weatherAt, blendWeather } = await worldModule('weather');
+const { createRainAudio, renderRain } = await worldModule('rainAudio');
+const { advanceLeg, planLeg, tourStops, STOP_SECONDS, APPROACH_SECONDS } = await worldModule('guidance');
 const { createIslandLabels } = await worldModule('labels');
 const { BLAST_SECONDS, renderExplosion, renderBreath, createFlightEffects } = await worldModule('flightEffects');
 const { createIslandField, MAX_BREAKABLES, RESPAWN_SECONDS } = await worldModule('islands');
@@ -23,6 +26,91 @@ function simulate(keys, seconds, fps = 60, state = initialFlight(), target = nul
   for (let frame = 0; frame < seconds * fps; frame++) advanceFlight(state, new Set(keys), 1 / fps, target);
   return state;
 }
+test('weather cycles every two minutes, including manual starts and missed ticks', () => {
+  assert.equal(weatherAt('Clear', 119999), 'Clear');
+  assert.equal(weatherAt('Clear', 120000), 'Rain');
+  assert.equal(weatherAt('Clear', 240000), 'Mist');
+  assert.equal(weatherAt('Clear', 360000), 'Snow');
+  assert.equal(weatherAt('Clear', 480000), 'Clear');
+  assert.equal(weatherAt('Snow', 120000), 'Clear');
+  assert.equal(weatherAt('Rain', 720001), 'Snow');
+  const blend = { rain: 1, mist: 0, snow: 0 };
+  blendWeather(blend, 'Snow', .5);
+  assert.ok(blend.rain > 0 && blend.rain < 1 && blend.snow === 1 - blend.rain);
+  blendWeather(blend, 'Clear', 6);
+  assert.ok(blend.rain + blend.snow < .005);
+});
+
+test('rain has steady ambience and headroom, fades, and reuses one stereo loop', () => {
+  let seed = 52;
+  const samples = new Float32Array(24000);
+  renderRain(samples, 24000, () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+  const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+  assert.ok(rms > .025 && rms < .1);
+  assert.ok(samples.every(sample => Math.abs(sample) < 1));
+  const events = [];
+  const gain = { setTargetAtTime(value, now, fade) { events.push([value, fade]); } };
+  const node = { connect() {}, disconnect() {} };
+  const source = { ...node, start() { this.starts++; }, starts: 0, stop() { this.stopped = true; } };
+  const rain = createRainAudio({
+    currentTime: 0, destination: node, createGain: () => ({ ...node, gain }),
+    createBuffer: (channels, length) => {
+      assert.equal(channels, 2);
+      return { getChannelData: () => new Float32Array(length) };
+    },
+    createBufferSource: () => source,
+  });
+  rain.set(0);
+  assert.equal(source.starts, 0);
+  for (const volume of [1, 1, .45, 0, 1]) rain.set(volume);
+  assert.equal(source.starts, 1);
+  assert.equal(source.loop, true);
+  assert.equal(events.length, 4);
+  assert.ok(events[0][0] > events[1][0] && events[1][0] > 0 && events[2][0] === 0);
+  assert.ok(events.every(([, fade]) => fade > 0));
+  rain.dispose();
+  assert.equal(source.stopped, true);
+});
+
+test('tour reaches every island in one minute of active flight and can pause midair', () => {
+  const state = initialFlight();
+  assert.deepEqual(tourStops.map(s => s.destination), destinations);
+  assert.equal(tourStops.length * STOP_SECONDS, 60);
+  for (const [index, { destination, story }] of tourStops.entries()) {
+    assert.ok(story.length > 20);
+    const leg = planLeg(state, destination, index);
+    const [x, y, z] = destination.position;
+    assert.equal(advanceLeg(state, leg, 2), false);
+    const midair = { ...state };
+    leg.holding = true;
+    assert.equal(advanceLeg(state, leg, 12), false);
+    assert.deepEqual(state, midair);
+    leg.holding = false;
+    assert.equal(advanceLeg(state, leg, APPROACH_SECONDS - 2), false);
+    const approach = { ...state };
+    assert.ok(Math.hypot(state.x - x, state.z - z) < destination.radius && state.y > y);
+    assert.equal(advanceLeg(state, leg, STOP_SECONDS - APPROACH_SECONDS), true);
+    assert.ok(Math.hypot(state.x - approach.x, state.z - approach.z) > 5);
+    assert.ok(Math.hypot(state.x - x, state.z - z) < destination.radius && state.y > y);
+  }
+});
+
+test('guided flight moves to the intended crystal from different altitudes and headings', () => {
+  for (const destination of destinations) {
+    const [x, y, z] = destination.position;
+    for (const state of [initialFlight(), { ...initialFlight(), x: -414, y: 124, z: -345, yaw: 9.35 }]) {
+      const leg = planLeg(state, destination);
+      assert.ok(leg.duration > 0 && leg.duration <= 9);
+      assert.equal(advanceLeg(state, leg, leg.duration / 2), false);
+      assert.notEqual(state.z, leg.origin.z);
+      assert.equal(advanceLeg(state, leg, leg.duration / 2), true);
+      assert.ok(Math.hypot(state.x - x, state.y - y - 10, state.z - z) < 12);
+      assert.ok(Math.abs(state.x - 6 * Math.sin(state.yaw) - x) < 1e-6);
+      assert.ok(Math.abs(state.z - 6 * Math.cos(state.yaw) - z) < 1e-6);
+    }
+  }
+});
+
 test('ground blasts have a clear attack, sustained rumble and silent endpoints', () => {
   for (const rate of [44100, 48000]) {
     let seed = 73;
@@ -208,6 +296,14 @@ test('3D labels and flight shortcuts stay above crystals and clear of one anothe
   layer.hidden = true;
   labels.render(renderer, camera, true, null);
   assert.equal(draws, 2);
+  // A dragon passing in front of a title must also hide that title's click area.
+  layer.hidden = false;
+  const [left, top] = buttons[0].style.transform.match(/[\d.]+/g).map(Number);
+  const x = left + parseFloat(buttons[0].style.width) / 2;
+  const y = top + parseFloat(buttons[0].style.height) / 2;
+  const dragon = new Vector3(2 * x / 390 - 1, 1 - 2 * y / 844, .99).unproject(camera);
+  labels.render({ ...renderer, render() {} }, camera, true, 'about', dragon);
+  assert.equal(buttons[0].style.visibility, 'hidden');
   labels.dispose();
   assert.ok(buttons.every(b => b.style.visibility === 'hidden'));
 });

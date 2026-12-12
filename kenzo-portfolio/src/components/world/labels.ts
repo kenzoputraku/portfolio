@@ -55,6 +55,7 @@ export function createIslandLabels(layer: HTMLDivElement) {
   });
   const projection = new THREE.Matrix4(), box = new THREE.Box3(), anchor = new THREE.Vector3();
   const occupied: THREE.Box2[] = [];
+  const dragonBounds = new THREE.Box2();
 
   function resize(width: number, height: number) {
     view.right = width;
@@ -62,11 +63,19 @@ export function createIslandLabels(layer: HTMLDivElement) {
     view.updateProjectionMatrix();
   }
 
-  function render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, flying: boolean, target: DestinationId | null) {
+  function render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, flying: boolean, target: DestinationId | null, dragon?: THREE.Vector3) {
     if (layer.hidden) return;
     const width = view.right, height = view.top, mobile = width <= 760;
     occupied.length = 0;
     projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (dragon) {
+      anchor.copy(dragon).applyMatrix4(projection);
+      const x = (1 + anchor.x) * width / 2, y = (1 - anchor.y) * height / 2;
+      const scale = height * camera.projectionMatrix.elements[5] / (2 * Math.max(1, camera.position.distanceTo(dragon)));
+      dragonBounds.min.set(x - 7 * scale, y - 3 * scale);
+      dragonBounds.max.set(x + 7 * scale, y + 3 * scale);
+      occupied.push(dragonBounds);
+    }
     for (const item of titles) {
       item.distance = camera.position.distanceTo(item.center);
       item.mesh.visible = false;
