@@ -39,29 +39,52 @@ export function renderExplosion(data: Float32Array, rate: number, random = Math.
   }
 }
 
-// Turbulent air passes through two resonant bands. Irregular throat pulses
-// give the lower band a growl while the top band stays airy.
+// Filter rushing air through the chest, throat and mouth. The resonances
+// share one stream of noise, without a sustained oscillator underneath.
+function breathBand(rate: number, hz: number, q: number) {
+  const angle = TAU * hz / rate;
+  const alpha = Math.sin(angle) / (2 * q);
+  const gain = alpha / (1 + alpha);
+  const a = 2 * Math.cos(angle) / (1 + alpha);
+  const b = (1 - alpha) / (1 + alpha);
+  let last = 0, previous = 0;
+  return (difference: number) => {
+    const value = gain * difference + a * last - b * previous;
+    previous = last;
+    last = value;
+    return value;
+  };
+}
+
 export function renderBreath(data: Float32Array, rate: number, random = Math.random) {
-  const low = 1 - Math.exp(-TAU * 240 / rate);
-  const high = 1 - Math.exp(-TAU * 3100 / rate);
-  let chest = 0, air = 0, phase = 0;
+  const chest = breathBand(rate, 135, 1.8);
+  const throat = breathBand(rate, 425, 1.45);
+  const air = breathBand(rate, 1190, 1.1);
+  const scale = Math.sqrt(rate / 48000);
+  let previous = 0, older = 0, phase = 0, drift = 0, pressure = 0;
   for (let i = 0; i < data.length; i++) {
-    const t = i / rate, noise = random() * 2 - 1;
-    chest += low * (noise - chest);
-    air += high * (noise - air);
-    phase += TAU * (55 + 5 * Math.sin(11 * t) + 3 * Math.sin(37 * t) + 48 * chest) / rate;
-    const pulse = .65 + .35 * Math.sin(phase + .45 * Math.sin(phase * .5));
-    const throat = Math.sin(phase) + .55 * Math.sin(2 * phase) + .35 * Math.sin(3 * phase);
-    const growl = (2.8 * chest + .27 * throat) * pulse;
-    const hiss = (air - chest) * (.48 + .25 * pulse);
-    data[i] = Math.tanh(growl + hiss) * (.88 + .12 * Math.sin(16 * t));
+    const noise = random() * 2 - 1;
+    const difference = noise - older;
+    older = previous;
+    previous = noise;
+    // Vary air pressure slowly. The faster flutter only colours the low growl.
+    drift += (noise - drift) * (42 / rate);
+    pressure += (drift - pressure) * (16 / rate);
+    phase += TAU * (37 + 390 * drift * scale) / rate;
+    const flutter = .86 + .14 * Math.sin(phase);
+    const growl = 3.65 * chest(difference) * flutter;
+    const rush = 1.27 * throat(difference) + .51 * air(difference);
+    const swell = 1 + .2 * Math.tanh(pressure * scale * 90);
+    data[i] = (growl + rush) * scale * swell;
   }
-  // Blend the end into the lead-in so holding full charge loops without clicks.
-  const overlap = Math.round(rate * .15);
+  // An equal-power crossfade keeps the full-charge loop even at the seam.
+  const overlap = Math.round(rate * .24);
   for (let i = 0; i < overlap; i++) {
     const end = data.length - overlap + i;
-    data[end] += (data[i] - data[end]) * (i / overlap);
+    const angle = Math.PI * .5 * i / (overlap - 1);
+    data[end] = data[end] * Math.cos(angle) + data[i] * Math.sin(angle);
   }
+  for (let i = 0; i < data.length; i++) data[i] = Math.tanh(data[i]);
   return overlap / rate;
 }
 
@@ -80,7 +103,7 @@ export function createFlightEffects(context: AudioContext) {
     source.loopStart = loopStart;
     const filter = context.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 850;
+    filter.frequency.value = 620;
     const level = context.createGain();
     level.gain.value = 0;
     source.connect(filter).connect(level).connect(output);
@@ -104,9 +127,12 @@ export function createFlightEffects(context: AudioContext) {
       if (voice.charge === charge) return;
       voice.charge = charge;
       const now = context.currentTime;
-      voice.source.playbackRate.setTargetAtTime(.82 + charge * .49, now, .055);
-      voice.filter.frequency.setTargetAtTime(850 + charge * 2900, now, .055);
-      voice.level.gain.setTargetAtTime(.14 + charge * .21, now, .065);
+      const rise = charge * charge * (3 - 2 * charge);
+      voice.source.playbackRate.setTargetAtTime(.92 + rise * .15, now, .09);
+      voice.filter.frequency.setTargetAtTime(620 + rise * 900, now, .1);
+      // Let the breath settle once the plasma is ready, even if held indefinitely.
+      const sustain = charge === 1;
+      voice.level.gain.setTargetAtTime(sustain ? .115 : .075 + rise * .085, now, sustain ? .38 : .115);
     },
     setEnabled(enabled: boolean) {
       if (!enabled) stopBreath();

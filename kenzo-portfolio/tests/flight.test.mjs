@@ -50,7 +50,7 @@ test('breath sustains through the loop point at common playback rates', () => {
   }
 });
 
-test('charging uses one rising voice and cancellation or mute fades it out', () => {
+test('breath swells gently, settles at full charge and fades on release or mute', () => {
   const sources = [], gains = [];
   const node = { connect: next => next, disconnect() {} };
   const param = () => ({ value: 1, setTargetAtTime(value) { this.value = value; } });
@@ -66,10 +66,16 @@ test('charging uses one rising voice and cancellation or mute fades it out', () 
   effects.breathe(0);
   const startPitch = sources[0].playbackRate.value, startLevel = gains[1].value;
   effects.breathe(.5);
+  const midway = gains[1].value;
+  effects.breathe(.95);
+  const peak = gains[1].value;
   effects.breathe(1);
   effects.breathe(1);
   assert.equal(sources.length, 1);
   assert.ok(sources[0].loop && sources[0].playbackRate.value > startPitch && gains[1].value > startLevel);
+  assert.ok(startLevel < midway && midway < peak && peak <= .16);
+  assert.ok(gains[1].value < peak * .8, 'Holding a full charge should ease the breath back');
+  assert.ok(sources[0].playbackRate.value < startPitch * 1.2, 'Keep the pitch rise subtle');
   effects.stopBreath();
   effects.stopBreath();
   assert.equal(gains[1].value, 0);
