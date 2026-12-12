@@ -11,6 +11,42 @@ export const MAX_CHARGE_SECONDS = 2.4;
 export const chargeFraction = (seconds: number) => Math.max(0, Math.min(1, seconds / MAX_CHARGE_SECONDS));
 export const fireballRadius = (charge: number) => 0.35 + Math.max(0, Math.min(1, charge)) * 1.65;
 
+export const LOOP_SECONDS = 2.4;
+export const LOOP_RADIUS = 8.5;
+
+export function startLoop(state: FlightState) {
+  return { origin: { ...state }, elapsed: 0, blend: 0 };
+}
+
+// Steer the plane of the loop using the normal flight controls. Only carry
+// excess forward speed, so cruising still draws a closed circle in the sky.
+export function advanceLoop(state: FlightState, loop: ReturnType<typeof startLoop>, keys: ReadonlySet<string>, dt: number) {
+  const { origin } = loop;
+  const { x, z } = origin;
+  advanceFlight(origin, keys, dt);
+  const carry = Math.max(0, origin.speed - 12) * .01;
+  origin.x = x + (origin.x - x) * carry;
+  origin.z = z + (origin.z - z) * carry;
+  const pace = 1 + (origin.speed - 12) * .014;
+  loop.elapsed = Math.min(LOOP_SECONDS, loop.elapsed + dt * pace);
+  const phase = 2 * Math.PI * loop.elapsed / LOOP_SECONDS;
+  const angle = phase + .18 * Math.sin(phase);
+  const forward = LOOP_RADIUS * Math.sin(angle);
+  const ease = Math.min(1, loop.elapsed / .64, (LOOP_SECONDS - loop.elapsed) / .64);
+  loop.blend = ease * ease * (3 - 2 * ease);
+  state.x = origin.x - Math.sin(origin.yaw) * forward;
+  state.z = origin.z - Math.cos(origin.yaw) * forward;
+  state.y = origin.y + LOOP_RADIUS * (1 - Math.cos(angle));
+  state.yaw = origin.yaw;
+  state.pitch = angle + origin.pitch;
+  state.roll = origin.roll;
+  const tangentialSpeed = pace * 2 * Math.PI * LOOP_RADIUS / LOOP_SECONDS * (1 + .18 * Math.cos(phase));
+  state.speed = origin.speed + (tangentialSpeed - origin.speed) * loop.blend;
+  if (loop.elapsed < LOOP_SECONDS) return false;
+  Object.assign(state, origin);
+  return true;
+}
+
 export function advanceFlight(state: FlightState, keys: ReadonlySet<string>, dt: number, target?: [number, number, number] | null) {
   dt = Math.min(Math.max(dt, 0), 0.05);
   let turn = Number(keys.has('KeyA') || keys.has('ArrowLeft')) - Number(keys.has('KeyD') || keys.has('ArrowRight'));

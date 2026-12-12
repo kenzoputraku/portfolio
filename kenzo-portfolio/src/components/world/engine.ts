@@ -3,18 +3,19 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { createIslandLabels } from './labels';
 import { createDragon } from './dragon';
 import { createPlasma } from './plasma';
+import { createImpacts } from './impacts';
 import type { Breakable } from './islands';
 import { createScenery, glowTexture, seededRandom } from './scenery';
 import { destinations, DestinationId } from './destinations';
-import { advanceFlight, chargeFraction, damp, fireballRadius, initialFlight } from './flight';
+import { advanceFlight, advanceLoop, angleDifference, chargeFraction, damp, fireballRadius, initialFlight, startLoop } from './flight';
 
 export interface WorldTelemetry {
   speed: number; altitude: number; charge: number; charging: boolean;
   x: number; z: number; yaw: number; nearest: DestinationId; distance: number;
-  target: DestinationId | null;
-  markers: { id: DestinationId; x: number; y: number; visible: boolean; distance: number }[];
+  target: DestinationId | null; hits: number; looping: boolean;
 }
 type Shot = {
   orb: ReturnType<typeof createPlasma>['charge'];
@@ -26,7 +27,7 @@ type Burst = { points: THREE.Points; velocity: Float32Array; age: number };
 const SHOT_LIFETIME = 3.2;
 const launchSpeed = (charge: number, speed: number) => 80 + charge * 32 + speed;
 
-export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onTelemetry: (value: WorldTelemetry) => void, onDiscover: (id: DestinationId) => void) {
+export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, labelLayer: HTMLDivElement, onTelemetry: (value: WorldTelemetry) => void, onDiscover: (id: DestinationId) => void) {
   const compact = window.matchMedia('(max-width: 760px)').matches;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scene = new THREE.Scene();
@@ -44,11 +45,12 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
   const bloom = new UnrealBloomPass(new THREE.Vector2(800, 600), 0.5, 0.6, 1.1);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  const labels = createIslandLabels(labelLayer);
   const texture = glowTexture();
   const scenery = createScenery(scene, texture, compact);
-  const solids = [...destinations, ...scenery.field.slots];
   const dragon = createDragon(); scene.add(dragon.root);
   const state = initialFlight();
+  let loop: ReturnType<typeof startLoop> | null = null;
   const keys = new Set<string>();
   let flying = false, paused = false, destroyed = false;
   let target: DestinationId | null = null, lastDiscovery: DestinationId | null = null;
@@ -60,6 +62,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
   let audible = false;
 
   const plasma = createPlasma(scene);
+  const impacts = createImpacts(scene, compact, reduced);
   const debris: Debris[] = [];
   const fragment = new THREE.Object3D();
   const previousShot = new THREE.Vector3();
@@ -111,7 +114,9 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
 
   function shatter(rock: Breakable) {
     const count = compact ? 16 : 32;
-    const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1), new THREE.MeshStandardMaterial({ flatShading: true }), count);
+    const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1), new THREE.MeshStandardMaterial({
+      flatShading: true, emissive: '#58eaff', emissiveIntensity: 1.8,
+    }), count);
     const directions = Array.from({ length: count }, (_, i) => {
       mesh.setColorAt(i, new THREE.Color(i % 4 ? '#516174' : '#cb8050'));
       return new THREE.Vector3().randomDirection().multiplyScalar(.45 + Math.random() * .85);
@@ -120,7 +125,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
     mesh.position.y -= rock.radius * .55;
     mesh.frustumCulled = false;
     scene.add(mesh);
-    burst(mesh.position, rock.radius * .55);
+    impacts.blast(mesh.position, rock.radius);
     debris.push({ mesh, directions, age: 0, radius: rock.radius });
   }
 
@@ -170,6 +175,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
     const width = host.clientWidth, height = host.clientHeight;
     camera.aspect = width / Math.max(1, height); camera.updateProjectionMatrix();
     renderer.setSize(width, height); composer.setSize(width, height);
+    labels.resize(width, height);
   }
   const observer = new ResizeObserver(resize); observer.observe(host); resize();
   window.addEventListener('keydown', keyDown); window.addEventListener('keyup', keyUp); window.addEventListener('blur', cancelInput);
@@ -183,35 +189,46 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
     const dt = Math.min((now - previous) / 1000, 0.05); previous = now;
     if (document.hidden) return;
     const active = flying && !paused;
+    const beforeHits = scenery.field.hits;
     if (!paused && (!reduced || flying)) time += dt;
     if (active) {
       const destination = destinations.find(d => d.id === target);
-      advanceFlight(state, keys, dt, destination ? [destination.position[0], destination.position[1] + 10, destination.position[2]] : null);
-      // Keep the dragon outside solid rock while leaving the crystal approach open.
-      for (const d of solids) {
-        if ('cooldown' in d && (d.cooldown > 0 || destination)) continue;
-        const vertical = state.y - d.position[1];
-        if (vertical < 5 && vertical > -d.radius * 2.1) {
-          const radius = d.radius * Math.max(0.15, 1 + vertical / (d.radius * 2.2)) + 3;
-          const dx = state.x - d.position[0], dz = state.z - d.position[2], distance = Math.hypot(dx, dz);
-          if (distance < radius) {
-            if (vertical > -3) state.y = d.position[1] + 5;
-            else { state.x = d.position[0] + (dx / (distance || 1)) * radius; state.z = d.position[2] + (distance ? dz / distance : 1) * radius; state.speed *= 0.96; }
-          }
-        }
+      if (loop) {
+        const finished = advanceLoop(state, loop, keys, dt);
+        // Move the circle outward if a solid cliff blocks the pull-up.
+        temp.set(state.x, state.y, state.z);
+        const broken = scenery.field.collide(state, 'loop');
+        if (broken) shatter(broken);
+        loop.origin.x += state.x - temp.x;
+        loop.origin.y += state.y - temp.y;
+        loop.origin.z += state.z - temp.z;
+        if (finished) loop = null;
+      } else {
+        advanceFlight(state, keys, dt, destination ? [destination.position[0], destination.position[1] + 10, destination.position[2]] : null);
+        const broken = scenery.field.collide(state, destination ? 'guided' : 'free');
+        if (broken) shatter(broken);
+        else if (scenery.field.hits > beforeHits) impacts.blast(temp.set(state.x, state.y, state.z), 5);
       }
     }
-    dragon.root.position.set(state.x, state.y + (!active ? Math.sin(time * 1.5) * 0.3 : 0), state.z);
+    const flourish = loop?.blend ?? 0;
+    dragon.root.position.set(state.x, state.y + (!flying ? Math.sin(time * 1.5) * 0.3 : 0), state.z);
     dragon.root.rotation.set(state.pitch, state.yaw, state.roll, 'YXZ');
     const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
-    dragon.animate(time, state.speed, boost);
+    dragon.animate(time, state.speed, boost, flourish);
     dragon.root.updateMatrixWorld(true);
-
     if (flying) {
-      const distance = (boost ? 1.15 : 1) * Math.max(20, 19.5 / camera.aspect);
+      // Frame the entire loop from the side. Keep the horizon level, even upside down.
+      const anchor = loop?.origin ?? state;
+      const normalDistance = (boost ? 1.15 : 1) * Math.max(20, 19.5 / camera.aspect);
+      const distance = THREE.MathUtils.lerp(normalDistance, Math.max(38, 34 / camera.aspect), flourish);
       const angle = elevation - .2 * Math.max(0, 1 - 20 / distance);
-      desiredCamera.set(Math.sin(state.yaw + orbit) * distance * Math.cos(angle), 2 + Math.sin(angle) * distance, Math.cos(state.yaw + orbit) * distance * Math.cos(angle)).add(dragon.root.position);
-      look.copy(dragon.root.position).add(temp.set(-Math.sin(state.yaw) * 7, 4.3, -Math.cos(state.yaw) * 7));
+      const side = Math.sin(orbit) < 0 ? -1 : 1;
+      // Let the shockwave bloom in view before swinging to the side.
+      const swing = !reduced && loop ? THREE.MathUtils.smoothstep(loop.elapsed, .26, .93) * flourish : 0;
+      const azimuth = state.yaw + orbit + angleDifference(side * 1.15, orbit) * swing;
+      desiredCamera.set(anchor.x + Math.sin(azimuth) * distance * Math.cos(angle), anchor.y + 2 + Math.sin(angle) * distance, anchor.z + Math.cos(azimuth) * distance * Math.cos(angle));
+      const lead = 7 * (1 - flourish);
+      look.set(anchor.x - Math.sin(state.yaw) * lead, anchor.y + 4.3 + 6.1 * flourish, anchor.z - Math.cos(state.yaw) * lead);
     } else {
       const introOffset = compact ? 0 : -11;
       const distance = compact ? Math.max(43, 19.5 / camera.aspect) : Math.max(31, 43 / camera.aspect);
@@ -223,9 +240,11 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
       cameraLook.copy(look);
       firstFrame = false;
     }
-    camera.position.lerp(desiredCamera, 1 - Math.exp(-3 * dt));
-    cameraLook.lerp(look, 1 - Math.exp(-4 * dt)); camera.lookAt(cameraLook);
-    camera.fov = damp(camera.fov, boost && active ? 65 : 55, 2, dt); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    camera.position.lerp(desiredCamera, 1 - Math.exp(-(loop ? 8 : 3) * dt));
+    cameraLook.lerp(look, 1 - Math.exp(-(loop ? 8 : 4) * dt)); camera.lookAt(cameraLook);
+    const kick = impacts.update(active ? dt : 0, camera);
+    camera.fov = damp(camera.fov, (boost && active ? 65 : 55) + 6 * kick, kick > .01 ? 15 : 2, dt);
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld();
 
     if (night !== nightTarget) {
       night = reduced ? nightTarget : THREE.MathUtils.clamp(night + (nightTarget ? 1 : -1) * dt * 1.6, 0, 1);
@@ -239,8 +258,10 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
       if (!trail.initialized || !active) { trail.history.forEach(point => point.copy(temp)); trail.initialized = true; }
       else { const last = trail.history.pop()!; last.copy(temp); trail.history.unshift(last); }
       for (let i = 0; i < trailLength; i++) {
-        const point = trail.history[i], width = (boost ? 0.24 : 0.12) * (1 - i / trailLength) + 0.02;
-        trail.positions.set([point.x, point.y + width, point.z, point.x, point.y - width, point.z], i * 6);
+        const point = trail.history[i], width = ((boost ? 0.24 : 0.12) + .16 * flourish) * (1 - i / trailLength) + 0.02;
+        // Give the ribbon depth as well as height so vertical climbs leave a visible arc.
+        const wx = width * Math.sin(state.yaw) * flourish, wz = width * Math.cos(state.yaw) * flourish;
+        trail.positions.set([point.x - wx, point.y + width, point.z - wz, point.x + wx, point.y - width, point.z + wz], i * 6);
       }
       trail.mesh.geometry.attributes.position.needsUpdate = true;
       trail.material.uniforms.opacity.value = active ? Math.min(0.85, state.speed / 22) : 0;
@@ -272,7 +293,8 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
         if (hit || shot.age > SHOT_LIFETIME) {
           if (hit) position.lerpVectors(previousShot, position, hit.t);
           if (hit?.broken) shatter(hit.broken);
-          burst(position, shot.radius * 1.6);
+          else if (hit) impacts.blast(position, 4.5 + 3 * shot.radius);
+          else burst(position, shot.radius * 1.6);
           removeShot(i);
         }
       }
@@ -287,11 +309,13 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
           debris.splice(i, 1);
           continue;
         }
+        (b.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 2.5 * Math.exp(-6 * b.age);
         b.directions.forEach((v, j) => {
           fragment.position.copy(v).multiplyScalar(b.radius * (.48 + b.age * 1.7));
           fragment.position.y -= 14 * b.age * b.age;
           fragment.rotation.set(j + v.x * b.age * 4, v.y * b.age * 5, j * .36);
-          fragment.scale.setScalar((.12 + (j % 5) * .035) * b.radius * (1 - b.age / 1.5));
+          const size = (.12 + (j % 5) * .035) * b.radius * (1 - b.age / 1.5);
+          fragment.scale.set(size * .65, size * 1.2, size * .83);
           fragment.updateMatrix();
           b.mesh.setMatrixAt(j, fragment.matrix);
         });
@@ -311,8 +335,11 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
       plasma.light.position.copy(last.orb.root.position);
       plasma.light.intensity = 45 * last.radius;
     }
+    const scored = scenery.field.hits > beforeHits;
+    if (scored && !loop) loop = startLoop(state);
     scenery.update(time, paused || (reduced && !flying) ? 0 : dt, camera, night);
-    if (active) {
+    if (loop && !charging) crosshair.style.visibility = 'hidden';
+    else if (active) {
       // Project the actual flight path even when banking or orbiting the camera.
       dragon.mouth.getWorldPosition(muzzle);
       forward.set(0, 0, -1).applyQuaternion(dragon.root.quaternion);
@@ -328,22 +355,19 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
     if (sound && soundGain) soundGain.gain.setTargetAtTime(audible && active ? 0.02 + state.speed * 0.001 : 0, sound.currentTime, 0.2);
 
     telemetryTime += dt;
-    if (telemetryTime > 0.1) {
+    if (scored || telemetryTime > 0.1) {
       telemetryTime = 0;
       const distances = destinations.map(d => Math.hypot(state.x - d.position[0], state.y - d.position[1] - 10, state.z - d.position[2]));
       const nearestIndex = distances.indexOf(Math.min(...distances));
       const nearest = destinations[nearestIndex];
       if (lastDiscovery && distances[destinations.findIndex(d => d.id === lastDiscovery)] > 24) lastDiscovery = null;
-      if (active && distances[nearestIndex] < 12 && lastDiscovery !== nearest.id) {
+      if (active && !loop && distances[nearestIndex] < 12 && lastDiscovery !== nearest.id) {
         lastDiscovery = nearest.id; target = null; paused = true; state.speed = 0; cancelInput(); onDiscover(nearest.id);
       }
-      const markers = destinations.map((d, i) => {
-        temp.set(d.position[0], d.position[1] + 22, d.position[2]); temp.project(camera);
-        return { id: d.id, x: (temp.x * 0.5 + 0.5) * 100, y: (-temp.y * 0.5 + 0.5) * 100, visible: temp.z > -1 && temp.z < 1 && Math.abs(temp.x) < 0.92 && Math.abs(temp.y) < 0.8 && distances[i] < 460, distance: distances[i] };
-      });
-      onTelemetry({ speed: state.speed, altitude: state.y, charge, charging, x: state.x, z: state.z, yaw: state.yaw, nearest: nearest.id, distance: distances[nearestIndex], target, markers });
+      onTelemetry({ speed: state.speed, altitude: state.y, charge, charging, x: state.x, z: state.z, yaw: state.yaw, nearest: nearest.id, distance: distances[nearestIndex], target, hits: scenery.field.hits, looping: !!loop });
     }
     composer.render();
+    labels.render(renderer, camera, flying, target);
   }
   raf = requestAnimationFrame(frame);
 
@@ -354,8 +378,15 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
       flying = true; paused = false; state.speed = 12; cancelInput(); canvas.focus({ preventScroll: true });
     },
     pause(value: boolean) { paused = value; cancelInput(); },
-    travel(id: DestinationId) { flying = true; paused = false; target = id; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); canvas.focus({ preventScroll: true }); },
-    reset() { Object.assign(state, initialFlight()); target = null; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); trails.forEach(t => { t.initialized = false; }); },
+    travel(id: DestinationId) {
+      if (loop) { state.pitch = 0; state.roll = 0; loop = null; }
+      flying = true; paused = false; target = id; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); canvas.focus({ preventScroll: true });
+    },
+    reset() {
+      loop = null;
+      while (shots.length) removeShot(shots.length - 1);
+      Object.assign(state, initialFlight()); target = null; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); trails.forEach(t => { t.initialized = false; });
+    },
     control(code: string, held: boolean) { target = null; if (held) keys.add(code); else keys.delete(code); },
     charge(held: boolean) { if (!flying || paused) return; if (held) { charging = true; chargeTime = 0; } else releaseCharge(); },
     async toggleSound() {
@@ -375,6 +406,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onT
       destroyed = true; cancelAnimationFrame(raf); observer.disconnect();
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', cancelInput); document.removeEventListener('visibilitychange', visibility);
       canvas.removeEventListener('pointerdown', pointerDown); canvas.removeEventListener('pointermove', pointerMove); canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', cancelPointer); canvas.removeEventListener('lostpointercapture', cancelPointer); canvas.removeEventListener('contextmenu', contextMenu);
+      labels.dispose();
       soundSource?.stop(); void sound?.close();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(object => {

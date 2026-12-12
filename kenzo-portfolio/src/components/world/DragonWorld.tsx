@@ -9,6 +9,7 @@ import Projects from '@/components/sections/Projects';
 import Education from '@/components/sections/Education';
 import Skills from '@/components/sections/Skills';
 import Contact from '@/components/sections/Contact';
+import FlightMusic from './FlightMusic';
 import './world.css';
 
 type Panel = DestinationId | 'atlas' | 'help' | null;
@@ -29,6 +30,7 @@ const controls = [
 ];
 
 export default function DragonWorld() {
+  const labelLayer = useRef<HTMLDivElement>(null);
   const crosshair = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null), dialog = useRef<HTMLDialogElement>(null);
   const [engine, setEngine] = useState<WorldEngine | null>(null);
@@ -36,6 +38,7 @@ export default function DragonWorld() {
   const [error, setError] = useState(false), [flying, setFlying] = useState(false);
   const [panel, setPanel] = useState<Panel>(null), [telemetry, setTelemetry] = useState<WorldTelemetry | null>(null);
   const [visited, setVisited] = useState<DestinationId[]>([]), [sound, setSound] = useState(false), [soundError, setSoundError] = useState(false);
+  const [showMusic, setShowMusic] = useState(true);
   const [labels, setLabels] = useState(true);
 
   const [night, setNight] = useState(false);
@@ -51,9 +54,9 @@ export default function DragonWorld() {
     let disposed = false;
     let world: WorldEngine | undefined;
     import('./engine').then(({ createWorld }) => {
-      if (disposed || !host.current || !crosshair.current) return;
+      if (disposed || !host.current || !crosshair.current || !labelLayer.current) return;
       try {
-        world = createWorld(host.current, crosshair.current, setTelemetry, id => open(id));
+        world = createWorld(host.current, crosshair.current, labelLayer.current, setTelemetry, id => open(id));
         setEngine(world);
       } catch (exception) {
         console.error('The flight world could not initialize:', exception);
@@ -92,8 +95,13 @@ export default function DragonWorld() {
   const selectedIndex = destinations.findIndex(d => d.id === panel);
 
   return (
-    <main className={`sky-world ${flying ? 'is-flying' : 'is-intro'} ${night ? 'is-night' : ''} ${error ? 'world-fallback' : ''}`}>
-      <div ref={host} className="world-canvas" />
+    <main className={`sky-world ${flying ? 'is-flying' : 'is-intro'} ${night ? 'is-night' : ''} ${showMusic ? 'has-music' : ''} ${error ? 'world-fallback' : ''}`}>
+      <div ref={host} className="world-canvas" onPointerEnter={() => {
+        // Restore flight keys when returning from the embedded music controls.
+        if (flying && document.activeElement instanceof HTMLIFrameElement) {
+          host.current?.querySelector('canvas')?.focus({ preventScroll: true });
+        }
+      }} />
       <div className="world-vignette" aria-hidden="true" />
       <div className="world-grain" aria-hidden="true" />
       <a className="world-skip" href="#portfolio-navigation" onClick={event => { event.preventDefault(); open('atlas'); }}>Skip flight and browse the portfolio</a>
@@ -131,20 +139,28 @@ export default function DragonWorld() {
         {error ? <p className="world-small-note" role="status">This browser couldn’t start the 3D world. Every portfolio section is still available in the atlas.</p> : <p className="world-small-note"><span className="world-tiny-star" aria-hidden="true">✧</span> Your dragon is ready. There’s a whole world to discover.</p>}
       </section>}
 
-      {ready && labels && <div className="world-markers" aria-label="Island destinations">
-        {telemetry?.markers.filter(marker => marker.visible && (flying || marker.x > 50)).map(marker => {
-          const item = destinations.find(d => d.id === marker.id)!;
-          return <button key={marker.id} className={`world-marker ${telemetry.target === item.id ? 'is-target' : ''}`} style={{ left: `${marker.x}%`, top: `${marker.y}%`, '--island-color': item.color } as React.CSSProperties} onClick={() => travel(item.id)} aria-label={`Fly to ${item.title}`}>
-            <span>{item.title}<small>{Math.round(marker.distance)} m</small></span><Diamond color={item.color} />
-          </button>;
-        })}
-      </div>}
+      <div ref={labelLayer} className="world-markers" role="group" aria-label="Island destinations" hidden={!labels}>
+        {destinations.map(item => (
+          <button key={item.id} className="world-marker" data-destination={item.id}
+            onClick={() => travel(item.id)} aria-label={`Fly to ${item.title}`} />
+        ))}
+      </div>
 
-      <div ref={crosshair} className="world-crosshair" aria-hidden="true" hidden={!flying}><i /></div>
+      <div className="world-aim-area" aria-hidden="true">
+        <div ref={crosshair} className="world-crosshair" hidden={!flying}><i /></div>
+      </div>
       {flying && <>
-        <div className="world-flight-status" aria-live="polite">
-          <span className="world-status-light" />{telemetry?.target ? `Guiding you to ${destinations.find(d => d.id === telemetry.target)?.name}` : 'FREE FLIGHT'}
-          <span className="world-status-divider" />{telemetry?.target ? 'WASD to take over' : 'Follow the crystals'}
+        <div className={`world-flight-status ${telemetry?.looping ? 'is-looping' : ''}`} role="status">
+          <span className="world-status-light" />
+          {telemetry?.looping ? 'Victory loop' : telemetry?.target ? `Flying to ${destinations.find(d => d.id === telemetry.target)?.title}` : 'Free flight'}
+          <span className="world-status-divider" />
+          <span className="world-hits">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+              <path d="m2 8 4-4h12l4 4-10 13L2 8Z" fill="currentColor" fillOpacity=".14"/>
+              <path d="M2 8h20M14 4l-4 4 4 3-4 4 2 6"/>
+            </svg>
+            Islands hit <strong key={telemetry?.hits}>{String(telemetry?.hits ?? 0).padStart(2, '0')}</strong>
+          </span>
         </div>
         <div className={`world-charge ${telemetry?.charging ? 'is-charging' : ''}`} role="status" aria-label={telemetry?.charging ? `Plasma charge ${Math.round(telemetry.charge * 100)} percent` : undefined}>
           <div><span>PLASMA CHARGE</span><b>{Math.round((telemetry?.charge ?? 0) * 100)}%</b></div>
@@ -172,13 +188,22 @@ export default function DragonWorld() {
 
       <footer className="world-footer">
         <div className="world-discovery"><span className="world-discovery-count">{String(visited.length).padStart(2, '0')}<span> / 06</span></span><div><strong>ISLANDS DISCOVERED</strong><span>{flying ? 'Fly close to a crystal to open its story.' : 'Six islands. A few stories. Endless curiosity.'}</span></div></div>
+        {showMusic && <FlightMusic />}
         <div className="world-footer-controls">
           {flying && <button onClick={() => setLabels(v => !v)} aria-pressed={labels}>{labels ? 'Hide labels' : 'Show labels'}</button>}
-          <button onClick={() => open('help')}><span className="world-help-icon" aria-hidden="true">?</span> Flight manual</button>
-          <button disabled={!ready} onClick={async () => { try { setSound(await engine!.toggleSound()); } catch { setSoundError(true); } }} aria-label={sound ? 'Mute wind sound' : 'Enable wind sound'} aria-pressed={sound} className="world-sound"><span aria-hidden="true">{sound ? '◖))' : '◖×'}</span><span>{sound ? 'Sound on' : 'Sound off'}</span></button>
+          <button onClick={() => open('help')} aria-label="Flight manual"><span className="world-help-icon" aria-hidden="true">?</span><span>Flight manual</span></button>
+          <button className="world-music" aria-label="Background music" aria-pressed={showMusic}
+            title={showMusic ? 'Turn off music' : 'Play Test Drive on repeat'} onClick={() => setShowMusic(value => !value)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+              <path d="M9 18V6l12-3v12M9 10l12-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/>
+              {!showMusic && <path d="M2 2l20 20" />}
+            </svg>
+            <span>Music {showMusic ? 'on' : 'off'}</span>
+          </button>
+          <button disabled={!ready} onClick={async () => { try { setSound(await engine!.toggleSound()); } catch { setSoundError(true); } }} aria-label={sound ? 'Mute wind sound' : 'Enable wind sound'} aria-pressed={sound} className="world-sound"><span aria-hidden="true">{sound ? '◖))' : '◖×'}</span><span>{sound ? 'Wind on' : 'Wind off'}</span></button>
         </div>
       </footer>
-      {soundError && <span role="status" className="world-audio-error">Audio is unavailable in this browser.</span>}
+      {soundError && <span role="status" className="world-audio-error">Wind audio is unavailable in this browser.</span>}
 
       <dialog ref={dialog} className={`world-dialog ${panel === 'atlas' ? 'atlas-dialog' : ''}`} aria-labelledby="world-dialog-title" onCancel={event => { event.preventDefault(); setPanel(null); }} onClick={event => { if (event.target === event.currentTarget) setPanel(null); }}>
         <div className="world-dialog-inner">
@@ -191,7 +216,7 @@ export default function DragonWorld() {
           {panel === 'help' && <>
             <div className="world-dialog-heading"><span className="world-eyebrow">GET TO KNOW YOUR DRAGON</span><h2 id="world-dialog-title">A little flight <em>school.</em></h2><p>Keep moving, follow the glow, and see where your curiosity takes you.</p></div>
             <div className="world-controls-list">{controls.map(([key, action]) => <div key={key}><kbd>{key}</kbd><span>{action}</span></div>)}</div>
-            <p className="world-manual-note">Combine W + A or W + D for forward turns. Hold S to stop. Aim for a cracked island and release plasma when the crosshair turns amber. A new island will appear elsewhere. The six crystal islands are always safe. Plasma reaches full charge in 2.4 seconds. On touch screens, hold Plasma to charge.</p>
+            <p className="world-manual-note">Combine W + A or W + D for forward turns. Hold S to stop. Fly into an island or hit it with plasma to score a point and do a victory loop. Cracked islands shatter and reappear elsewhere. The six crystal islands stay intact. An amber crosshair marks a cracked island. Hold for 2.4 seconds for full charge. On touch screens, hold Plasma to charge.</p>
             <div className="world-help-actions"><button className="world-primary" disabled={!ready || error} onClick={flying ? () => setPanel(null) : begin}>{flying ? 'Back to the skies' : 'Take flight'} <span aria-hidden="true">↗</span></button><button className="world-text-button" onClick={() => { engine?.reset(); setPanel(null); }}>Return to starting point</button></div>
           </>}
           {destination && Section && <>

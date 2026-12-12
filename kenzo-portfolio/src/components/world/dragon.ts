@@ -230,16 +230,17 @@ export function createDragon() {
       }
       veins.emissiveIntensity = 0.5 + 3 * amount;
     },
-    animate(time: number, speed: number, boost: boolean) {
+    animate(time: number, speed: number, boost: boolean, loop = 0) {
       const flap = Math.sin(time * (boost ? 6.2 : 3.5));
-      const amplitude = boost ? 0.17 : 0.28;
+      const amplitude = (boost ? 0.17 : 0.28) * (1 - .8 * loop);
       wings[0].rotation.z = -(0.06 + flap * amplitude);
       wings[1].rotation.z = 0.06 + flap * amplitude;
-      wings[0].rotation.y = -(0.05 + speed * 0.0015);
-      wings[1].rotation.y = 0.05 + speed * 0.0015;
+      const sweep = 0.05 + speed * 0.0015 + .44 * loop;
+      wings[0].rotation.y = -sweep;
+      wings[1].rotation.y = sweep;
       tail.rotation.y = Math.sin(time * 2) * 0.09;
-      tail.rotation.x = Math.sin(time * 1.6) * 0.035;
-      head.rotation.x = Math.sin(time * 1.8) * 0.025;
+      tail.rotation.x = Math.sin(time * 1.6) * 0.035 - .27 * loop;
+      head.rotation.x = Math.sin(time * 1.8) * 0.025 + .18 * loop;
     },
   };
 }

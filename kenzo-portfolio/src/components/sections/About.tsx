@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import SectionWrapper from '@/components/ui/SectionWrapper';
 import { OWNER } from '@/lib/constants';
 
@@ -11,19 +12,16 @@ export default function About() {
         {/* Text */}
         <div className="space-y-4 text-terminal-text/80 text-sm leading-relaxed">
           <p>
-            Hi — I&apos;m <span className="text-terminal-text font-semibold">{OWNER.name}</span>, a
-            Computer Science graduate from{' '}
-            <span className="text-terminal-text font-semibold">UC San Diego</span> (Cum Laude,
-            3.94 GPA, Dec 2024), currently working as an{' '}
-            <span className="text-terminal-text font-semibold">Associate Software Engineer</span>{' '}
-            at <span className="text-terminal-text font-semibold">ServiceNow</span>.
+            Hi, I&apos;m <span className="text-terminal-text font-semibold">{OWNER.name}</span>. I&apos;m a{' '}
+            <span className="text-terminal-text font-semibold">Software Development Engineer</span> on the{' '}
+            <span className="text-terminal-text font-semibold">Amazon S3</span> team at AWS in Seattle.
+            I work on server access logging and how S3 finds and queues expired objects for deletion.
           </p>
           <p>
-            My interests live at the intersection of{' '}
-            <span className="text-terminal-text font-semibold">AI/ML applications</span> and{' '}
-            <span className="text-terminal-text font-semibold">real-time data systems</span>. At
-            ServiceNow I&apos;m building a Kafka AI Agent and Stream Connect features that bring
-            event-driven infrastructure to non-technical users.
+            I graduated from <span className="text-terminal-text font-semibold">UC San Diego</span> in
+            December 2024 with a degree in Computer Science (Cum Laude, 3.94 GPA). Before AWS, I worked
+            on Stream Connect at ServiceNow, where I built an AI agent to help customers troubleshoot
+            their Kafka workloads.
           </p>
           <p>
             I also love{' '}
@@ -48,7 +46,9 @@ export default function About() {
           <div
             className="relative w-48 h-48 md:w-56 md:h-56 rounded-2xl overflow-hidden border border-white/10"
           >
-            <img
+            <Image
+              width={224}
+              height={224}
               src="/portfolio/profile.jpg"
               alt="Kenzo"
               className="w-full h-full object-cover object-top"

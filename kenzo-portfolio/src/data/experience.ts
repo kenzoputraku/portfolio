@@ -2,20 +2,36 @@ export interface Experience {
   role: string;
   organization: string;
   period: string;
+  location?: string;
+  photo?: { src: string; alt: string };
   description: string[];
   tags: string[];
 }
 
 export const experiences: Experience[] = [
   {
+    role: 'Software Development Engineer, Amazon S3',
+    organization: 'Amazon Web Services (AWS)',
+    period: 'Nov 2026 – Present',
+    location: 'Seattle, WA',
+    photo: { src: '/portfolio/kenzo-aws.jpg', alt: 'Kenzo Ku sitting beneath the illuminated AWS logo' },
+    description: [
+      'I work on Integration Hub for S3 Server Access Logging. It lets customers switch from plain-text logs to Parquet files stored in Apache Iceberg tables. Customers can also send their logs to Amazon CloudWatch Logs or an Amazon Data Firehose stream.',
+      'For S3 Lifecycle, I use Apache Spark on Amazon EMR clusters to find objects that have expired under customer-defined rules and queue them for deletion.',
+      'I’m adding checkpoints so that if a worker fails, it can resume from its last saved position without queuing the same objects again.',
+    ],
+    tags: ['Amazon S3', 'Apache Spark', 'Amazon EMR', 'Apache Iceberg', 'Parquet', 'AWS CDK', 'Amazon CloudWatch Logs', 'Amazon Data Firehose'],
+  },
+  {
     role: 'Associate Software Engineer, Stream Connect',
     organization: 'ServiceNow',
-    period: 'Jan 2025 – Present',
+    period: 'Jan 2025 – Nov 2026',
+    location: 'San Diego, CA',
     description: [
-      'Building a Kafka AI Agent that dynamically generates and manages Kafka topic schemas, producers, and consumers using natural language, enabling non-technical users to interact with streaming infrastructure',
-      'Developing Stream Connect features that allow ServiceNow platform users to publish and subscribe to real-time Kafka event streams from within workflows and integrations',
-      'Collaborating directly with T-Mobile and DISH Network engineering teams to validate Stream Connect use cases and ensure production-readiness for enterprise-scale deployments',
-      'Writing and maintaining backend services in Java and JavaScript, with SQL for schema management and Docker for local development environments',
+      'Built a Kafka AI agent that let users manage schemas, producers, and consumers through natural language.',
+      'Developed Stream Connect features that let ServiceNow users publish and subscribe to Kafka event streams within their workflows.',
+      'Worked with T-Mobile and DISH Network engineers to validate Stream Connect before production deployments.',
+      'Maintained Java and JavaScript services, using SQL for schema management and Docker for local development.',
     ],
     tags: ['Apache Kafka', 'Java', 'JavaScript', 'SQL', 'Docker', 'AI Agent', 'Windsurf', 'Claude Code'],
   },

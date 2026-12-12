@@ -3,7 +3,7 @@ export const OWNER = {
   email: 'kenzo270403@gmail.com',
   linkedin: 'https://linkedin.com/in/kenzo-ku',
   github: 'https://github.com/kenzoputraku',
-  location: 'San Diego, California',
+  location: 'Seattle, Washington',
 };
 
 export const NAV_LINKS = [
@@ -16,7 +16,7 @@ export const NAV_LINKS = [
 ];
 
 export const TYPING_STRINGS = [
-  'Associate SWE @ ServiceNow',
+  'Software Development Engineer @ AWS S3',
   'ML / AI Builder',
   'iOS Developer',
   'Systems Programmer',

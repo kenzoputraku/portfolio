@@ -1,17 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PerspectiveCamera, Scene } from 'three';
+import { Box3, PerspectiveCamera, Scene, Vector3 } from 'three';
 import ts from 'typescript';
 
-function worldModule(name) {
+function worldModuleUrl(name) {
   const source = readFileSync(new URL(`../src/components/world/${name}.ts`, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ES2020 } }).outputText;
-  const code = compiled.replace("from 'three'", `from '${import.meta.resolve('three')}'`);
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  const code = compiled.replace(/from '(three[^']*|\.\/\w+)'/g, (_, path) => {
+    const url = path.startsWith('./') ? worldModuleUrl(path.slice(2)) : import.meta.resolve(path);
+    return `from '${url}'${path.endsWith('.json') ? " with { type: 'json' }" : ''}`;
+  });
+  return `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 }
-const { initialFlight, advanceFlight, chargeFraction, fireballRadius } = await worldModule('flight');
+const worldModule = name => import(worldModuleUrl(name));
+const { initialFlight, advanceFlight, chargeFraction, fireballRadius, startLoop, advanceLoop, LOOP_RADIUS, LOOP_SECONDS } = await worldModule('flight');
 const { destinations } = await worldModule('destinations');
+const { createIslandLabels } = await worldModule('labels');
 const { createIslandField, MAX_BREAKABLES, RESPAWN_SECONDS } = await worldModule('islands');
 function simulate(keys, seconds, fps = 60, state = initialFlight(), target = null) {
   for (let frame = 0; frame < seconds * fps; frame++) advanceFlight(state, new Set(keys), 1 / fps, target);
@@ -35,6 +40,50 @@ test('flight remains consistent at 30, 60, and 120 frames per second', () => {
 test('climb and descend obey the altitude bounds', () => {
   assert.equal(simulate(['KeyW', 'Space'], 40).y, 175); assert.equal(simulate(['KeyW', 'KeyQ'], 40).y, 5);
 });
+test('a victory loop travels in a vertical circle, inverts at the crest and exits level at the entry speed', () => {
+  for (const fps of [30, 60, 120]) {
+    const state = { ...initialFlight(), speed: 12, yaw: 1.24 };
+    const entry = { ...state };
+    const loop = startLoop(state);
+    for (let frame = 1; frame <= LOOP_SECONDS * fps; frame++) {
+      const done = advanceLoop(state, loop, new Set(), 1 / fps);
+      const dx = state.x - entry.x, dz = state.z - entry.z;
+      assert.ok(Math.abs(Math.hypot(dx, dz, state.y - entry.y - LOOP_RADIUS) - LOOP_RADIUS) < 1e-6);
+      assert.ok(Math.abs(dx * Math.cos(entry.yaw) - dz * Math.sin(entry.yaw)) < 1e-6);
+      if (frame === LOOP_SECONDS * fps / 2) {
+        assert.ok(Math.abs(state.pitch - Math.PI) < 1e-6);
+        assert.equal(state.y, entry.y + 2 * LOOP_RADIUS);
+        assert.equal(state.roll, 0);
+        assert.equal(done, false);
+      }
+    }
+    assert.equal(advanceLoop(state, loop, new Set(), .001), true);
+    assert.deepEqual(state, { ...entry, pitch: 0, roll: 0 });
+    advanceFlight(state, new Set(['KeyA']), .05);
+    assert.ok(state.yaw > entry.yaw);
+  }
+});
+test('steering, altitude, throttle and brake all respond during the dive and persist at exit', () => {
+  function dive(...controls) {
+    const state = { ...initialFlight(), speed: 12 };
+    const loop = startLoop(state);
+    const keys = new Set(controls);
+    for (let i = 0; i < 72; i++) advanceLoop(state, loop, new Set(), 1 / 60);
+    for (let i = 0; i < 26; i++) advanceLoop(state, loop, keys, 1 / 60);
+    const midair = { ...state };
+    for (let i = 0; i < 120; i++) if (advanceLoop(state, loop, keys, 1 / 60)) break;
+    return { midair, state };
+  }
+  const left = dive('KeyA', 'Space'), right = dive('KeyD', 'KeyQ');
+  assert.ok(left.midair.yaw > .45 && right.midair.yaw < -.45);
+  assert.ok(left.midair.roll > 0 && right.midair.roll < 0);
+  assert.ok(left.midair.y > right.midair.y + 2);
+  assert.ok(left.state.yaw > 1 && right.state.yaw < -1);
+  assert.ok(left.state.y > 37 && right.state.y < 37);
+  const brake = dive('KeyS'), boost = dive('ShiftLeft'), normal = dive('KeyW');
+  assert.ok(boost.midair.speed > normal.midair.speed && normal.midair.speed > brake.midair.speed);
+  assert.ok(boost.state.speed > 35 && brake.state.speed < 1);
+});
 test('guided flight can approach all six crystal locations', () => {
   for (const {position: [x,y,z]} of destinations) {
     const target = [x,y+10,z];
@@ -45,6 +94,54 @@ test('guided flight can approach all six crystal locations', () => {
     }
     assert.ok(arrived, `Could not approach ${target}`);
   }
+});
+test('3D labels and flight shortcuts stay above crystals and clear of one another', () => {
+  const buttons = [];
+  const layer = { hidden: false, querySelector() {
+    const button = { style: {}, classList: { toggle() {} } };
+    buttons.push(button);
+    return button;
+  }};
+  const labels = createIslandLabels(layer);
+  const camera = new PerspectiveCamera(55, 1, .2, 2100);
+  let draws = 0;
+  const renderer = {
+    autoClear: true, clearDepth() {},
+    render(scene, view) {
+      draws++;
+      const boxes = [];
+      assert.ok(scene.children[0].visible, 'The nearby About island should have a label');
+      scene.children.forEach((mesh, i) => {
+        assert.equal(mesh.visible, buttons[i].style.visibility === 'visible');
+        if (!mesh.visible) return;
+        const bounds = new Box3().setFromObject(mesh);
+        const crystal = new Vector3(...destinations[i].position);
+        crystal.y += 14;
+        crystal.project(camera);
+        assert.ok(bounds.min.y > (1 + crystal.y) * view.top / 2);
+        assert.ok(bounds.max.z - bounds.min.z > 1);
+        assert.ok(boxes.every(box => !box.intersectsBox(bounds)));
+        boxes.push(bounds);
+      });
+    },
+  };
+  for (const [width, height] of [[1280, 720], [390, 844]]) {
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    const distance = Math.max(20, 19.5 / camera.aspect);
+    const angle = .28 - .2 * Math.max(0, 1 - 20 / distance);
+    camera.position.set(0, 39 + distance * Math.sin(angle), 84 + distance * Math.cos(angle));
+    camera.lookAt(0, 41.3, 77);
+    camera.updateMatrixWorld();
+    labels.resize(width, height);
+    labels.render(renderer, camera, true, null);
+    assert.equal(renderer.autoClear, true);
+  }
+  layer.hidden = true;
+  labels.render(renderer, camera, true, null);
+  assert.equal(draws, 2);
+  labels.dispose();
+  assert.ok(buttons.every(b => b.style.visibility === 'hidden'));
 });
 test('charge grows with hold time, caps at 2.4 seconds, and scales the shot', () => {
   assert.equal(chargeFraction(-1), 0); assert.equal(chargeFraction(1.2), 0.5); assert.equal(chargeFraction(2.4), 1); assert.equal(chargeFraction(100), 1);
@@ -57,6 +154,56 @@ function makeField() {
   const random = () => { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; };
   return createIslandField(destinations, initialFlight(), random);
 }
+
+test('direct contact and plasma share one score and cannot double-count a shattered island', () => {
+  const field = makeField();
+  const player = initialFlight();
+  const [first, second] = field.slots;
+  const [x, y, z] = first.position;
+  const body = { x, y, z, speed: 46 };
+  assert.equal(field.collide(body, 'guided'), null);
+  assert.equal(field.hits, 0);
+  assert.equal(field.collide(body), first);
+  assert.equal(field.collide(body), null);
+  assert.equal(field.strike(player, body, 1), null);
+  assert.equal(field.hits, 1);
+  const end = { x: second.position[0], y: player.y, z: second.position[2] };
+  assert.equal(field.trace(player, end, .35).broken, second);
+  assert.equal(field.hits, 1);
+  assert.equal(field.strike(player, end, .35).broken, second);
+  assert.equal(field.collide({ ...end, speed: 46 }), null);
+  assert.equal(field.hits, 2);
+  field.advance(RESPAWN_SECONDS + .1, player);
+  assert.equal(field.hits, 2);
+});
+
+test('a cliff cannot award a second point from the loop itself or from continuing to push forward', () => {
+  const field = makeField();
+  const [x, y, z] = destinations[0].position;
+  const state = { ...initialFlight(), x, y: 5, z: z + 17, speed: 46 };
+  field.collide(state);
+  assert.equal(field.hits, 1);
+  const loop = startLoop(state);
+  for (let i = 0; i < 145; i++) {
+    if (advanceLoop(state, loop, new Set(), 1 / 60)) break;
+    const priorZ = state.z;
+    field.collide(state, 'loop');
+    loop.origin.z += state.z - priorZ;
+  }
+  assert.ok(state.z > z + 25, 'The loop moved away from the cliff');
+  for (let i = 0; i < 400; i++) {
+    advanceFlight(state, new Set(), 1 / 60);
+    field.collide(state);
+  }
+  assert.equal(field.hits, 1);
+  state.y = y + 10;
+  field.collide(state);
+  assert.equal(field.hits, 1);
+  state.y = 5;
+  state.z = z + 17;
+  field.collide(state);
+  assert.equal(field.hits, 2);
+});
 
 test('night makes the dragon white and daylight restores the original materials', async () => {
   const { createDragon } = await worldModule('dragon');
@@ -104,6 +251,7 @@ test('a charged shot stops at each crystal island without damaging it', () => {
     assert.equal(hit.broken, null);
   }
   assert.deepEqual(destinations, before);
+  assert.equal(field.hits, destinations.length);
   assert.ok(field.slots.every(s => s.cooldown === 0));
 });
 

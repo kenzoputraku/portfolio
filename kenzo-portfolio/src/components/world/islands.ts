@@ -1,4 +1,5 @@
 import type { Destination } from './destinations';
+import { LOOP_RADIUS } from './flight';
 
 export const MAX_BREAKABLES = 16;
 export const RESPAWN_SECONDS = 2.8;
@@ -9,6 +10,8 @@ export type Breakable = Island & { cooldown: number };
 // Reuse one slot per island. A failed placement stays hidden and retries later.
 export function createIslandField(protectedIslands: readonly Island[], start: Point, random = Math.random) {
   const slots: Breakable[] = [];
+  let hits = 0;
+  let touching: Island | null = null;
   function place(slot: Breakable, player: Point, starterSide = 0) {
     for (let attempt = 0; attempt < 40; attempt++) {
       const nearby = slot.radius > 0 && attempt < 16;
@@ -59,8 +62,45 @@ export function createIslandField(protectedIslands: readonly Island[], start: Po
     return t <= 1 ? { t, broken } : null;
   }
 
+  const solids: (Island | Breakable)[] = [...protectedIslands, ...slots];
+  function impact(broken: Breakable | null) {
+    hits++;
+    if (broken) broken.cooldown = RESPAWN_SECONDS;
+  }
+
   return {
     slots, trace,
+    get hits() { return hits; },
+    // The crystal approach stays open above the rim. Keep contact latched
+    // until the dragon clears the rock, even if it keeps pushing against it.
+    collide(player: Point & { speed: number }, mode: 'free' | 'guided' | 'loop' = 'free') {
+      for (const island of solids) {
+        const rock = 'cooldown' in island ? island : null;
+        if (rock && (rock.cooldown > 0 || mode === 'guided')) continue;
+        const [x, y, z] = island.position, height = player.y - y;
+        const dx = player.x - x, dz = player.z - z, distance = Math.hypot(dx, dz);
+        const radius = island.radius * Math.max(.15, 1 + Math.min(0, height) / (island.radius * 2.2)) + 3;
+        const bottom = -island.radius * 2.1;
+        // A cliff can push the entire loop back by its radius. Flying straight
+        // back to the same wall after the dive is still the original impact.
+        const clear = height > 7 || height < bottom - 2 || distance > island.radius + 3 + LOOP_RADIUS + 2;
+        if (touching === island && mode !== 'loop' && clear) touching = null;
+        if (height >= 5 || height <= bottom || distance >= radius) continue;
+        if (rock) {
+          impact(rock);
+          return rock;
+        }
+        if (mode === 'free' && touching !== island) impact(null);
+        touching = island;
+        if (height > -3 && mode !== 'loop') player.y = y + 5;
+        else {
+          player.x = x + (distance ? dx / distance : 0) * radius;
+          player.z = z + (distance ? dz / distance : 1) * radius;
+          player.speed *= .96;
+        }
+      }
+      return null;
+    },
     advance(dt: number, player: Point) {
       for (const slot of slots) {
         if (slot.cooldown <= 0) continue;
@@ -70,7 +110,7 @@ export function createIslandField(protectedIslands: readonly Island[], start: Po
     },
     strike(from: Point, to: Point, radius: number) {
       const hit = trace(from, to, radius);
-      if (hit?.broken) hit.broken.cooldown = RESPAWN_SECONDS;
+      if (hit) impact(hit.broken);
       return hit;
     },
   };

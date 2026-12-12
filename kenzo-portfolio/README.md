@@ -9,7 +9,9 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:3000/portfolio/**. The `/portfolio` prefix is configured for the existing GitHub Pages repository.
+Open the local URL printed by Next.js. In development, `/` redirects to `/portfolio/` on the same port. On Windows you can start the server with `npm.cmd run dev` from the `kenzo-portfolio` folder.
+
+Webpack development, Turbopack development, and the GitHub Pages build use separate output directories so switching between them keeps their generated files separate.
 
 ```sh
 npm run lint
