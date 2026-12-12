@@ -32,7 +32,7 @@ export default function Education() {
             <p className="text-terminal-text/80 text-sm mt-0.5">
               Bachelor of Science in Computer Science
             </p>
-            <span className="inline-block mt-1 px-2 py-0.5 text-xs font-mono border border-terminal-green/40 text-terminal-green/80 rounded-sm">
+            <span className="inline-block mt-1 px-2 py-0.5 text-xs font-mono font-semibold border border-teal-200/50 text-teal-200 rounded-sm">
               Cum Laude
             </span>
           </div>

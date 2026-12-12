@@ -29,8 +29,8 @@ export default function Skills() {
       >
         {skillGroups.map((group) => (
           <motion.div key={group.category} className="terminal-card" variants={itemVariants}>
-            <p className="text-terminal-green/70 text-xs font-mono tracking-widest uppercase mb-4">
-              <span className="mr-1 opacity-60">{'>'}</span>
+            <p className="text-teal-200 text-xs font-mono font-semibold tracking-widest uppercase mb-4">
+              <span className="mr-1" aria-hidden="true">{'>'}</span>
               {group.category}
             </p>
             <div className="flex flex-wrap gap-2">
