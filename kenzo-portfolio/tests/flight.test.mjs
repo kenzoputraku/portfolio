@@ -17,11 +17,73 @@ const worldModule = name => import(worldModuleUrl(name));
 const { initialFlight, advanceFlight, chargeFraction, fireballRadius, startLoop, advanceLoop, LOOP_RADIUS, LOOP_SECONDS } = await worldModule('flight');
 const { destinations } = await worldModule('destinations');
 const { createIslandLabels } = await worldModule('labels');
+const { BLAST_SECONDS, renderExplosion, renderBreath, createFlightEffects } = await worldModule('flightEffects');
 const { createIslandField, MAX_BREAKABLES, RESPAWN_SECONDS } = await worldModule('islands');
 function simulate(keys, seconds, fps = 60, state = initialFlight(), target = null) {
   for (let frame = 0; frame < seconds * fps; frame++) advanceFlight(state, new Set(keys), 1 / fps, target);
   return state;
 }
+test('ground blasts have a clear attack, sustained rumble and silent endpoints', () => {
+  for (const rate of [44100, 48000]) {
+    let seed = 73;
+    const samples = new Float32Array(Math.ceil(rate * BLAST_SECONDS));
+    renderExplosion(samples, rate, () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+    const rms = (start, end) => {
+      const audio = samples.subarray(start * rate, end * rate);
+      return Math.sqrt(audio.reduce((sum, value) => sum + value * value, 0) / audio.length);
+    };
+    assert.ok(samples.every(value => Math.abs(value) <= .59));
+    assert.ok(samples[0] === 0 && samples.at(-1) === 0);
+    const attack = rms(0, .15), tail = rms(.65, 1);
+    assert.ok(attack > .12 && tail > .015 && tail < attack / 2);
+    assert.ok(rms(BLAST_SECONDS - .1, BLAST_SECONDS) < .001);
+  }
+});
+test('breath sustains through the loop point at common playback rates', () => {
+  for (const rate of [44100, 48000]) {
+    const data = new Float32Array(Math.ceil(rate * 2.85));
+    let seed = 98;
+    const start = renderBreath(data, rate, () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296);
+    assert.ok(data.every(value => Math.abs(value) <= 1));
+    assert.ok(data.some(value => Math.abs(value) > .35));
+    assert.ok(Math.abs(data.at(-1) - data[Math.round(start * rate) - 1]) < .001);
+  }
+});
+
+test('charging uses one rising voice and cancellation or mute fades it out', () => {
+  const sources = [], gains = [];
+  const node = { connect: next => next, disconnect() {} };
+  const param = () => ({ value: 1, setTargetAtTime(value) { this.value = value; } });
+  const effects = createFlightEffects({
+    sampleRate: 44100, currentTime: 1, destination: node,
+    createBuffer: (_, length) => ({ getChannelData: () => new Float32Array(length) }),
+    createGain() { const gain = param(); gains.push(gain); return { ...node, gain }; },
+    createBiquadFilter: () => ({ ...node, frequency: param() }),
+    createBufferSource: () => ({
+      ...node, playbackRate: param(), start() { sources.push(this); }, stop(time) { this.stopTime = time; },
+    }),
+  });
+  effects.breathe(0);
+  const startPitch = sources[0].playbackRate.value, startLevel = gains[1].value;
+  effects.breathe(.5);
+  effects.breathe(1);
+  effects.breathe(1);
+  assert.equal(sources.length, 1);
+  assert.ok(sources[0].loop && sources[0].playbackRate.value > startPitch && gains[1].value > startLevel);
+  effects.stopBreath();
+  effects.stopBreath();
+  assert.equal(gains[1].value, 0);
+  assert.ok(sources[0].stopTime > 1 && sources[0].stopTime < 1.2);
+  effects.breathe(.25);
+  effects.setEnabled(false);
+  assert.equal(gains[0].value, 0);
+  assert.equal(gains[2].value, 0);
+  assert.ok(sources[1].stopTime < 1.2);
+  effects.setEnabled(true);
+  assert.equal(gains[0].value, 1);
+  assert.equal(sources.length, 2);
+});
+
 test('W advances, S brakes, and Shift is faster than normal flight', () => {
   const normal = simulate(['KeyW'], 5), boost = simulate(['KeyW', 'ShiftLeft'], 5);
   assert.ok(normal.z < 0); assert.ok(boost.z < normal.z - 50); assert.ok(boost.speed > normal.speed * 1.6);

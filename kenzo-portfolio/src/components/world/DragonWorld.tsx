@@ -39,6 +39,7 @@ export default function DragonWorld() {
   const [panel, setPanel] = useState<Panel>(null), [telemetry, setTelemetry] = useState<WorldTelemetry | null>(null);
   const [visited, setVisited] = useState<DestinationId[]>([]), [sound, setSound] = useState(false), [soundError, setSoundError] = useState(false);
   const [showMusic, setShowMusic] = useState(true);
+  const [effects, setEffects] = useState(true);
   const [labels, setLabels] = useState(true);
 
   const [night, setNight] = useState(false);
@@ -85,7 +86,7 @@ export default function DragonWorld() {
     window.addEventListener('keydown', handleKey); return () => window.removeEventListener('keydown', handleKey);
   }, [open, panel, ready]);
 
-  function begin() { setFlying(true); setPanel(null); }
+  function begin() { engine?.start(); setFlying(true); setPanel(null); }
   function travel(id: DestinationId) { setFlying(true); setPanel(null); engine?.travel(id); }
   function touchControl(code: string, held: boolean) { engine?.control(code, held); }
 
@@ -182,7 +183,7 @@ export default function DragonWorld() {
         </div>
         <div className="world-touch-controls" aria-label="Touch flight controls">
           <div className="touch-direction">{[['KeyW', '↑', 'Accelerate'], ['KeyA', '←', 'Turn left'], ['KeyS', '↓', 'Slow down'], ['KeyD', '→', 'Turn right']].map(([code, icon, label]) => <button key={code} className={code} aria-label={label} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); touchControl(code, true); }} onPointerUp={() => touchControl(code, false)} onPointerCancel={() => touchControl(code, false)} onLostPointerCapture={() => touchControl(code, false)}>{icon}</button>)}</div>
-          <div className="touch-actions">{[['Space', 'Climb'], ['KeyQ', 'Descend'], ['ShiftLeft', 'Boost']].map(([code, label]) => <button key={code} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); touchControl(code, true); }} onPointerUp={() => touchControl(code, false)} onPointerCancel={() => touchControl(code, false)} onLostPointerCapture={() => touchControl(code, false)}>{label}</button>)}<button className="touch-fire" onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); engine?.charge(true); }} onPointerUp={() => engine?.charge(false)} onPointerCancel={() => engine?.pause(false)}>Plasma</button></div>
+          <div className="touch-actions">{[['Space', 'Climb'], ['KeyQ', 'Descend'], ['ShiftLeft', 'Boost']].map(([code, label]) => <button key={code} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); touchControl(code, true); }} onPointerUp={() => touchControl(code, false)} onPointerCancel={() => touchControl(code, false)} onLostPointerCapture={() => touchControl(code, false)}>{label}</button>)}<button className="touch-fire" onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); engine?.charge(true); }} onPointerUp={() => engine?.charge(false)} onPointerCancel={() => engine?.cancelCharge()} onLostPointerCapture={() => engine?.cancelCharge()}>Plasma</button></div>
         </div>
       </>}
 
@@ -199,6 +200,15 @@ export default function DragonWorld() {
               {!showMusic && <path d="M2 2l20 20" />}
             </svg>
             <span>Music {showMusic ? 'on' : 'off'}</span>
+          </button>
+          <button className="world-effects" disabled={!ready} aria-label="Dragon breath and island explosion sounds"
+            aria-pressed={effects} title={effects ? 'Mute breath and explosions' : 'Enable breath and explosions'}
+            onClick={() => { engine?.setEffects(!effects); setEffects(!effects); }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m10 4 2.3 6.7L19 13l-6.7 2.3L10 22l-2.3-6.7L1 13l6.7-2.3L10 4ZM19 2v6m-3-3h6"/>
+              {!effects && <path d="m2 2 20 20" />}
+            </svg>
+            <span>SFX {effects ? 'on' : 'off'}</span>
           </button>
           <button disabled={!ready} onClick={async () => { try { setSound(await engine!.toggleSound()); } catch { setSoundError(true); } }} aria-label={sound ? 'Mute wind sound' : 'Enable wind sound'} aria-pressed={sound} className="world-sound"><span aria-hidden="true">{sound ? '◖))' : '◖×'}</span><span>{sound ? 'Wind on' : 'Wind off'}</span></button>
         </div>

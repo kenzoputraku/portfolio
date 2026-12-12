@@ -7,6 +7,7 @@ import { createIslandLabels } from './labels';
 import { createDragon } from './dragon';
 import { createPlasma } from './plasma';
 import { createImpacts } from './impacts';
+import { createFlightEffects } from './flightEffects';
 import type { Breakable } from './islands';
 import { createScenery, glowTexture, seededRandom } from './scenery';
 import { destinations, DestinationId } from './destinations';
@@ -60,6 +61,21 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
   let raf = 0, previous = performance.now();
   let sound: AudioContext | null = null, soundGain: GainNode | null = null, soundSource: AudioBufferSourceNode | null = null;
   let audible = false;
+  let effectsEnabled = true;
+  let effects: ReturnType<typeof createFlightEffects> | undefined;
+
+  // Unlock on a flight gesture, before a collision can happen in a later frame.
+  function enableAudio() {
+    if (!effectsEnabled && !audible) return;
+    if (typeof AudioContext === 'undefined') return;
+    try {
+      sound ??= new AudioContext();
+      if (sound.state !== 'running') void sound.resume().catch(() => {});
+      if (effectsEnabled) effects ??= createFlightEffects(sound);
+    } catch {
+      // A browser may deny audio. Flight still works and the next gesture retries.
+    }
+  }
 
   const plasma = createPlasma(scene);
   const impacts = createImpacts(scene, compact, reduced);
@@ -93,6 +109,20 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
   const cameraLook = new THREE.Vector3();
   let firstFrame = true, narrow = compact, introDistance = 43, introHeight = 6;
 
+  function beginCharge() {
+    if (!flying || paused || charging) return;
+    enableAudio();
+    charging = true;
+    chargeTime = 0;
+    if (effectsEnabled) effects?.breathe(0);
+  }
+
+  function cancelCharge() {
+    charging = false;
+    chargeTime = 0;
+    effects?.stopBreath();
+  }
+
   function releaseCharge() {
     if (!charging || paused || !flying) return;
     const fraction = chargeFraction(chargeTime), radius = fireballRadius(fraction);
@@ -104,7 +134,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     orb.root.quaternion.copy(dragon.root.quaternion);
     forward.set(0, 0, -1).applyQuaternion(dragon.root.quaternion);
     shots.push({ orb, velocity: forward.clone().multiplyScalar(launchSpeed(fraction, state.speed)), age: 0, radius });
-    charging = false; chargeTime = 0;
+    cancelCharge();
   }
 
   function removeShot(index: number) {
@@ -123,6 +153,11 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     });
     mesh.position.fromArray(rock.position);
     mesh.position.y -= rock.radius * .55;
+    if (effectsEnabled && effects) {
+      const relative = mesh.position.clone().applyMatrix4(camera.matrixWorldInverse);
+      const distance = relative.length();
+      effects.explode(rock.radius, distance, relative.x / Math.max(1, distance));
+    }
     mesh.frustumCulled = false;
     scene.add(mesh);
     impacts.blast(mesh.position, rock.radius);
@@ -142,11 +177,12 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     points.frustumCulled = false; scene.add(points); bursts.push({ points, velocity, age: 0 });
   }
 
-  function cancelInput() { keys.clear(); charging = false; chargeTime = 0; dragging = false; }
-  function cancelPointer() { charging = false; chargeTime = 0; dragging = false; }
+  function cancelInput() { keys.clear(); cancelPointer(); }
+  function cancelPointer() { cancelCharge(); dragging = false; }
   const controls = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyQ', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   function keyDown(event: KeyboardEvent) {
     if (!flying || paused || (event.target as HTMLElement)?.matches('input, textarea, select')) return;
+    if (!event.repeat) enableAudio();
     if (controls.has(event.code)) { event.preventDefault(); keys.add(event.code); target = null; }
     if (event.code === 'KeyR') { orbit = 0; elevation = 0.28; }
   }
@@ -155,7 +191,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     if (!flying || paused) return;
     renderer.domElement.focus({ preventScroll: true });
     if (event.button === 2) { dragging = true; dragX = event.clientX; dragY = event.clientY; }
-    if (event.button === 0) { charging = true; chargeTime = 0; }
+    if (event.button === 0) beginCharge();
     renderer.domElement.setPointerCapture(event.pointerId);
   }
   function pointerMove(event: PointerEvent) {
@@ -273,6 +309,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     }
     if (charging && active) chargeTime += dt;
     const charge = chargeFraction(chargeTime);
+    if (charging && active && effectsEnabled) effects?.breathe(charge);
     plasma.update(time);
     const { root, tail } = plasma.charge;
     root.visible = charging && active;
@@ -380,10 +417,12 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
     setNight(value: boolean) { nightTarget = Number(value); },
     start() {
       if (flying) return;
+      enableAudio();
       flying = true; paused = false; state.speed = 12; cancelInput(); canvas.focus({ preventScroll: true });
     },
     pause(value: boolean) { paused = value; cancelInput(); },
     travel(id: DestinationId) {
+      enableAudio();
       if (loop) { state.pitch = 0; state.roll = 0; loop = null; }
       flying = true; paused = false; target = id; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); canvas.focus({ preventScroll: true });
     },
@@ -393,10 +432,16 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
       Object.assign(state, initialFlight()); target = null; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); trails.forEach(t => { t.initialized = false; });
     },
     control(code: string, held: boolean) { target = null; if (held) keys.add(code); else keys.delete(code); },
-    charge(held: boolean) { if (!flying || paused) return; if (held) { charging = true; chargeTime = 0; } else releaseCharge(); },
+    charge(held: boolean) { if (held) beginCharge(); else releaseCharge(); },
+    cancelCharge,
+    setEffects(enabled: boolean) {
+      effectsEnabled = enabled;
+      if (enabled) enableAudio();
+      effects?.setEnabled(enabled);
+    },
     async toggleSound() {
-      if (!sound) {
-        sound = new AudioContext();
+      sound ??= new AudioContext();
+      if (!soundSource) {
         const buffer = sound.createBuffer(1, sound.sampleRate * 3, sound.sampleRate);
         const data = buffer.getChannelData(0); let last = 0;
         for (let i = 0; i < data.length; i++) { last = (last + (Math.random() * 2 - 1) * 0.03) / 1.03; data[i] = last * 3; }
@@ -412,7 +457,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
       window.removeEventListener('keydown', keyDown); window.removeEventListener('keyup', keyUp); window.removeEventListener('blur', cancelInput); document.removeEventListener('visibilitychange', visibility);
       canvas.removeEventListener('pointerdown', pointerDown); canvas.removeEventListener('pointermove', pointerMove); canvas.removeEventListener('pointerup', pointerUp); canvas.removeEventListener('pointercancel', cancelPointer); canvas.removeEventListener('lostpointercapture', cancelPointer); canvas.removeEventListener('contextmenu', contextMenu);
       labels.dispose();
-      soundSource?.stop(); void sound?.close();
+      effects?.stopBreath(); soundSource?.stop(); void sound?.close();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(object => {
         if (object instanceof THREE.InstancedMesh) object.dispose();

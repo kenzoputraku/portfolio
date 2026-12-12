@@ -45,7 +45,7 @@ Fly into an island or hit it with plasma to add a point to the Islands hit count
 
 The six crystal islands are permanent. An amber crosshair marks a cracked island. One hit shatters it. After 2.8 seconds of play, a replacement spawns elsewhere. Up to 16 destructible islands can be present at once.
 
-John Powell’s “Test Drive” streams through the YouTube player on repeat at 14% volume. It needs an internet connection. If the browser blocks autoplay, starting the adventure or pressing Play music starts playback. Music and wind have separate controls.
+John Powell’s “Test Drive” streams through the YouTube player on repeat at 14% volume. It needs an internet connection. If the browser blocks autoplay, starting the adventure or pressing Play music starts playback. The SFX button toggles the dragon’s breath while charging plasma and the rumble of shattering islands. Both effects work offline and are independent of music and wind.
 
 ## Art and implementation
 

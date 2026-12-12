@@ -385,7 +385,8 @@
   inset: 0;
   pointer-events: none;
 }
-.world-music:hover,.world-music[aria-pressed="true"] {
+.world-music:hover,.world-music[aria-pressed="true"],
+.world-effects:hover,.world-effects[aria-pressed="true"] {
   color: var(--mint);
 }
 .has-music .world-footer {
@@ -1394,11 +1395,18 @@
   }
 }
 @media(max-width:380px) {
+  .world-effects span, .has-music .world-music span {
+    display: none;
+  }
   .world-discovery>div {
     display: none;
   }
   .has-music .world-footer-controls {
     gap: 3px 9px;
+  }
+  .has-music .world-footer-controls>button {
+    min-width: 24px;
+    justify-content: center;
   }
   .has-music .world-flight-instruments {
     gap: 5px;
