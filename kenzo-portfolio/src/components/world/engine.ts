@@ -4,6 +4,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { createDragon } from './dragon';
+import { createPlasma } from './plasma';
+import type { Breakable } from './islands';
 import { createScenery, glowTexture, seededRandom } from './scenery';
 import { destinations, DestinationId } from './destinations';
 import { advanceFlight, chargeFraction, damp, fireballRadius, initialFlight } from './flight';
@@ -14,10 +16,17 @@ export interface WorldTelemetry {
   target: DestinationId | null;
   markers: { id: DestinationId; x: number; y: number; visible: boolean; distance: number }[];
 }
-type Shot = { mesh: THREE.Mesh; glow: THREE.Sprite; velocity: THREE.Vector3; age: number; radius: number };
+type Shot = {
+  orb: ReturnType<typeof createPlasma>['charge'];
+  velocity: THREE.Vector3; age: number; radius: number;
+};
+type Debris = { mesh: THREE.InstancedMesh; directions: THREE.Vector3[]; age: number; radius: number };
 type Burst = { points: THREE.Points; velocity: Float32Array; age: number };
 
-export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTelemetry) => void, onDiscover: (id: DestinationId) => void) {
+const SHOT_LIFETIME = 3.2;
+const launchSpeed = (charge: number, speed: number) => 80 + charge * 32 + speed;
+
+export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, onTelemetry: (value: WorldTelemetry) => void, onDiscover: (id: DestinationId) => void) {
   const compact = window.matchMedia('(max-width: 760px)').matches;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const scene = new THREE.Scene();
@@ -37,23 +46,24 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
   composer.addPass(new OutputPass());
   const texture = glowTexture();
   const scenery = createScenery(scene, texture, compact);
+  const solids = [...destinations, ...scenery.field.slots];
   const dragon = createDragon(); scene.add(dragon.root);
   const state = initialFlight();
   const keys = new Set<string>();
   let flying = false, paused = false, destroyed = false;
   let target: DestinationId | null = null, lastDiscovery: DestinationId | null = null;
+  let night = 0, nightTarget = 0;
   let orbit = 0, elevation = 0.28, dragging = false, dragX = 0, dragY = 0;
   let charging = false, chargeTime = 0, time = 0, telemetryTime = 0;
   let raf = 0, previous = performance.now();
   let sound: AudioContext | null = null, soundGain: GainNode | null = null, soundSource: AudioBufferSourceNode | null = null;
   let audible = false;
 
-  const chargeMat = new THREE.MeshBasicMaterial({ color: '#b8eaff', toneMapped: false });
-  const chargeOrb = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), chargeMat);
-  chargeOrb.visible = false; scene.add(chargeOrb);
-  const chargeGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: '#619fff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-  chargeGlow.visible = false; scene.add(chargeGlow);
-  const chargeLight = new THREE.PointLight('#72bdff', 0, 18, 1.5); scene.add(chargeLight);
+  const plasma = createPlasma(scene);
+  const debris: Debris[] = [];
+  const fragment = new THREE.Object3D();
+  const previousShot = new THREE.Vector3();
+  const muzzle = new THREE.Vector3(), aim = new THREE.Vector3();
 
   const trailLength = 75;
   function makeTrail() {
@@ -77,27 +87,41 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
   const trails = [makeTrail(), makeTrail()];
   const shots: Shot[] = [], bursts: Burst[] = [];
   const forward = new THREE.Vector3(), temp = new THREE.Vector3(), look = new THREE.Vector3(), desiredCamera = new THREE.Vector3();
-  const cameraLook = new THREE.Vector3(state.x - 10, state.y + 4, state.z - 35);
-  camera.position.set(state.x + 18, state.y + 8, state.z + 31);
+  const cameraLook = new THREE.Vector3();
+  let firstFrame = true;
 
   function releaseCharge() {
     if (!charging || paused || !flying) return;
     const fraction = chargeFraction(chargeTime), radius = fireballRadius(fraction);
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), new THREE.MeshBasicMaterial({ color: '#d1eaff', toneMapped: false }));
-    dragon.mouth.getWorldPosition(mesh.position);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: '#619eff', blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    glow.scale.setScalar(radius * 9); glow.position.copy(mesh.position);
+    if (shots.length === plasma.pool.length) removeShot(0);
+    const orb = plasma.pool.find(item => !item.root.visible)!;
+    dragon.mouth.getWorldPosition(orb.root.position);
+    orb.root.visible = true;
+    orb.root.scale.setScalar(radius);
+    orb.root.quaternion.copy(dragon.root.quaternion);
     forward.set(0, 0, -1).applyQuaternion(dragon.root.quaternion);
-    mesh.position.addScaledVector(forward, radius + 1.5);
-    scene.add(mesh, glow);
-    shots.push({ mesh, glow, velocity: forward.clone().multiplyScalar(80 + fraction * 32 + state.speed), age: 0, radius });
-    if (shots.length > 12) removeShot(0);
+    shots.push({ orb, velocity: forward.clone().multiplyScalar(launchSpeed(fraction, state.speed)), age: 0, radius });
     charging = false; chargeTime = 0;
   }
 
   function removeShot(index: number) {
-    const shot = shots[index]; scene.remove(shot.mesh, shot.glow);
-    shot.mesh.geometry.dispose(); (shot.mesh.material as THREE.Material).dispose(); shot.glow.material.dispose(); shots.splice(index, 1);
+    shots[index].orb.root.visible = false;
+    shots.splice(index, 1);
+  }
+
+  function shatter(rock: Breakable) {
+    const count = compact ? 16 : 32;
+    const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1), new THREE.MeshStandardMaterial({ flatShading: true }), count);
+    const directions = Array.from({ length: count }, (_, i) => {
+      mesh.setColorAt(i, new THREE.Color(i % 4 ? '#516174' : '#cb8050'));
+      return new THREE.Vector3().randomDirection().multiplyScalar(.45 + Math.random() * .85);
+    });
+    mesh.position.fromArray(rock.position);
+    mesh.position.y -= rock.radius * .55;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    burst(mesh.position, rock.radius * .55);
+    debris.push({ mesh, directions, age: 0, radius: rock.radius });
   }
 
   function burst(position: THREE.Vector3, radius: number) {
@@ -164,7 +188,8 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
       const destination = destinations.find(d => d.id === target);
       advanceFlight(state, keys, dt, destination ? [destination.position[0], destination.position[1] + 10, destination.position[2]] : null);
       // Keep the dragon outside solid rock while leaving the crystal approach open.
-      for (const d of destinations) {
+      for (const d of solids) {
+        if ('cooldown' in d && (d.cooldown > 0 || destination)) continue;
         const vertical = state.y - d.position[1];
         if (vertical < 5 && vertical > -d.radius * 2.1) {
           const radius = d.radius * Math.max(0.15, 1 + vertical / (d.radius * 2.2)) + 3;
@@ -181,19 +206,33 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
     const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
     dragon.animate(time, state.speed, boost);
     dragon.root.updateMatrixWorld(true);
-    scenery.update(time, paused || (reduced && !flying) ? 0 : dt);
 
     if (flying) {
-      const distance = boost ? 23 : 20;
-      desiredCamera.set(Math.sin(state.yaw + orbit) * distance * Math.cos(elevation), 2 + Math.sin(elevation) * distance, Math.cos(state.yaw + orbit) * distance * Math.cos(elevation)).add(dragon.root.position);
-      look.copy(dragon.root.position).add(temp.set(-Math.sin(state.yaw) * 7, 2, -Math.cos(state.yaw) * 7));
+      const distance = (boost ? 1.15 : 1) * Math.max(20, 19.5 / camera.aspect);
+      const angle = elevation - .2 * Math.max(0, 1 - 20 / distance);
+      desiredCamera.set(Math.sin(state.yaw + orbit) * distance * Math.cos(angle), 2 + Math.sin(angle) * distance, Math.cos(state.yaw + orbit) * distance * Math.cos(angle)).add(dragon.root.position);
+      look.copy(dragon.root.position).add(temp.set(-Math.sin(state.yaw) * 7, 4.3, -Math.cos(state.yaw) * 7));
     } else {
-      desiredCamera.set(state.x + (compact ? 12 : 18), state.y + 8, state.z + (compact ? 43 : 31));
-      look.set(state.x - (compact ? 2 : 10), state.y + 4, state.z - 35);
+      const introOffset = compact ? 0 : -11;
+      const distance = compact ? Math.max(43, 19.5 / camera.aspect) : Math.max(31, 43 / camera.aspect);
+      desiredCamera.set(state.x + introOffset, state.y + (compact ? 17 : 12), state.z + distance);
+      look.set(state.x + introOffset, state.y + 6, state.z - 35);
+    }
+    if (firstFrame) {
+      camera.position.copy(desiredCamera);
+      cameraLook.copy(look);
+      firstFrame = false;
     }
     camera.position.lerp(desiredCamera, 1 - Math.exp(-3 * dt));
     cameraLook.lerp(look, 1 - Math.exp(-4 * dt)); camera.lookAt(cameraLook);
     camera.fov = damp(camera.fov, boost && active ? 65 : 55, 2, dt); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+
+    if (night !== nightTarget) {
+      night = reduced ? nightTarget : THREE.MathUtils.clamp(night + (nightTarget ? 1 : -1) * dt * 1.6, 0, 1);
+      dragon.setNight(night);
+      bloom.strength = .5 + .15 * night;
+    }
+    if (active) scenery.field.advance(dt, state);
 
     for (let side = 0; side < 2; side++) {
       const trail = trails[side]; dragon.tips[side].getWorldPosition(temp);
@@ -208,20 +247,55 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
     }
     if (charging && active) chargeTime += dt;
     const charge = chargeFraction(chargeTime);
-    chargeOrb.visible = chargeGlow.visible = charging && active;
-    chargeLight.intensity = charging && active ? 12 + charge * 40 : 0;
-    if (charging && active) {
-      dragon.mouth.getWorldPosition(temp);
+    plasma.update(time);
+    const { root, tail } = plasma.charge;
+    root.visible = charging && active;
+    plasma.light.intensity = 0;
+    if (root.visible) {
+      dragon.mouth.getWorldPosition(root.position);
       forward.set(0, 0, -1).applyQuaternion(dragon.root.quaternion);
-      temp.addScaledVector(forward, 0.8 + charge);
-      chargeOrb.position.copy(temp); chargeGlow.position.copy(temp); chargeLight.position.copy(temp);
-      chargeOrb.scale.setScalar(fireballRadius(charge) * (0.9 + Math.sin(time * 25) * 0.05)); chargeGlow.scale.setScalar(4 + charge * 10);
+      root.position.addScaledVector(forward, 1 + charge * 1.7);
+      root.quaternion.copy(dragon.root.quaternion);
+      root.scale.setScalar(fireballRadius(charge) * (1 + Math.sin(time * 21) * .045));
+      tail.scale.z = 1.3;
+      plasma.light.position.copy(root.position);
+      plasma.light.intensity = 20 + charge * 75;
     }
     if (!paused) {
       for (let i = shots.length - 1; i >= 0; i--) {
-        const shot = shots[i]; shot.age += dt; shot.mesh.position.addScaledVector(shot.velocity, dt); shot.glow.position.copy(shot.mesh.position);
-        const hit = destinations.some(d => Math.hypot(shot.mesh.position.x - d.position[0], shot.mesh.position.z - d.position[2]) < d.radius && shot.mesh.position.y < d.position[1] + 8 && shot.mesh.position.y > d.position[1] - d.radius * 1.6);
-        if (hit || shot.age > 3.2) { burst(shot.mesh.position, shot.radius); removeShot(i); }
+        const shot = shots[i], position = shot.orb.root.position;
+        previousShot.copy(position);
+        shot.age += dt;
+        position.addScaledVector(shot.velocity, dt);
+        shot.orb.tail.scale.z = Math.min(8, shot.age * 70 / shot.radius);
+        const hit = scenery.field.strike(previousShot, position, shot.radius);
+        if (hit || shot.age > SHOT_LIFETIME) {
+          if (hit) position.lerpVectors(previousShot, position, hit.t);
+          if (hit?.broken) shatter(hit.broken);
+          burst(position, shot.radius * 1.6);
+          removeShot(i);
+        }
+      }
+      for (let i = debris.length - 1; i >= 0; i--) {
+        const b = debris[i];
+        b.age += dt;
+        if (b.age >= 1.5) {
+          scene.remove(b.mesh);
+          b.mesh.dispose();
+          b.mesh.geometry.dispose();
+          (b.mesh.material as THREE.Material).dispose();
+          debris.splice(i, 1);
+          continue;
+        }
+        b.directions.forEach((v, j) => {
+          fragment.position.copy(v).multiplyScalar(b.radius * (.48 + b.age * 1.7));
+          fragment.position.y -= 14 * b.age * b.age;
+          fragment.rotation.set(j + v.x * b.age * 4, v.y * b.age * 5, j * .36);
+          fragment.scale.setScalar((.12 + (j % 5) * .035) * b.radius * (1 - b.age / 1.5));
+          fragment.updateMatrix();
+          b.mesh.setMatrixAt(j, fragment.matrix);
+        });
+        b.mesh.instanceMatrix.needsUpdate = true;
       }
       for (let i = bursts.length - 1; i >= 0; i--) {
         const b = bursts[i]; b.age += dt;
@@ -231,6 +305,25 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
         (b.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - b.age);
         if (b.age > 1) { scene.remove(b.points); b.points.geometry.dispose(); (b.points.material as THREE.Material).dispose(); bursts.splice(i, 1); }
       }
+    }
+    if (!charging && shots.length) {
+      const last = shots[shots.length - 1];
+      plasma.light.position.copy(last.orb.root.position);
+      plasma.light.intensity = 45 * last.radius;
+    }
+    scenery.update(time, paused || (reduced && !flying) ? 0 : dt, camera, night);
+    if (active) {
+      // Project the actual flight path even when banking or orbiting the camera.
+      dragon.mouth.getWorldPosition(muzzle);
+      forward.set(0, 0, -1).applyQuaternion(dragon.root.quaternion);
+      const range = launchSpeed(charge, state.speed) * SHOT_LIFETIME;
+      aim.copy(muzzle).addScaledVector(forward, range);
+      const hit = scenery.field.trace(muzzle, aim, fireballRadius(charge));
+      aim.copy(muzzle).addScaledVector(forward, hit ? range * hit.t : 140).project(camera);
+      crosshair.style.visibility = aim.z > -1 && aim.z < 1 ? 'visible' : 'hidden';
+      crosshair.style.left = `${50 + aim.x * 50}%`;
+      crosshair.style.top = `${50 - aim.y * 50}%`;
+      crosshair.classList.toggle('on-target', !!hit?.broken);
     }
     if (sound && soundGain) soundGain.gain.setTargetAtTime(audible && active ? 0.02 + state.speed * 0.001 : 0, sound.currentTime, 0.2);
 
@@ -255,7 +348,11 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
   raf = requestAnimationFrame(frame);
 
   return {
-    start() { flying = true; paused = false; state.speed = 12; cancelInput(); canvas.focus({ preventScroll: true }); },
+    setNight(value: boolean) { nightTarget = Number(value); },
+    start() {
+      if (flying) return;
+      flying = true; paused = false; state.speed = 12; cancelInput(); canvas.focus({ preventScroll: true });
+    },
     pause(value: boolean) { paused = value; cancelInput(); },
     travel(id: DestinationId) { flying = true; paused = false; target = id; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); canvas.focus({ preventScroll: true }); },
     reset() { Object.assign(state, initialFlight()); target = null; lastDiscovery = null; orbit = 0; elevation = 0.28; cancelInput(); trails.forEach(t => { t.initialized = false; }); },
@@ -281,6 +378,7 @@ export function createWorld(host: HTMLDivElement, onTelemetry: (value: WorldTele
       soundSource?.stop(); void sound?.close();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(object => {
+        if (object instanceof THREE.InstancedMesh) object.dispose();
         if ('geometry' in object) geometries.add((object as THREE.Mesh).geometry);
         if ('material' in object) { const material = (object as THREE.Mesh).material; (Array.isArray(material) ? material : [material]).forEach(m => materials.add(m)); }
       });

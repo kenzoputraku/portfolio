@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { createSky } from './sky';
+import { createSkyDragons } from './dragon';
+import { createIslandField } from './islands';
+import { initialFlight } from './flight';
 import { destinations, Destination } from './destinations';
 
 export function seededRandom(seed: number) {
@@ -18,8 +22,8 @@ export function glowTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
+const segments = 13;
 function rockGeometry(radius: number, random: () => number) {
-  const segments = 13;
   const rings = [[0, 0.83], [-0.18, 1], [-0.68, 0.8], [-1.28, 0.46], [-2.1, 0.06]];
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
   const color = new THREE.Color();
@@ -124,38 +128,80 @@ function makeIsland(destination: Destination, index: number, texture: THREE.Text
   return { group, crystalGroup, waterMaterial, ring };
 }
 
+// Follow a jagged path across the actual triangle edges so the seams sit
+// flush on every side, even though each rock has a different silhouette.
+function fissures(rock: THREE.BufferGeometry, random: () => number) {
+  const points = rock.getAttribute('position'), vertices: number[] = [];
+  const vertex = (index: number) => new THREE.Vector3().fromBufferAttribute(points, index);
+  let start = .4;
+  const point = new THREE.Vector3();
+  function ribbon(a: THREE.Vector3, b: THREE.Vector3, thickness: number) {
+    const top = (p: THREE.Vector3) => [p.x*1.012, p.y+thickness, p.z*1.012];
+    const bottom = (p: THREE.Vector3) => [p.x*1.012, p.y-thickness, p.z*1.012];
+    vertices.push(...top(a),...top(b),...bottom(b), ...bottom(b),...bottom(a),...top(a));
+  }
+  for (let i = 0; i < segments; i++) {
+    const a = segments + i, b = segments + (i+1) % segments;
+    const end = i === segments - 1 ? .4 : random()*.8+.08;
+    const left = vertex(a).lerp(vertex(a+segments),start);
+    const right = vertex(b).lerp(vertex(b+segments),end);
+    point.copy(vertex(a)).lerp(vertex(b+segments),random()*.85);
+    ribbon(left,point,.017);
+    ribbon(point,right,.017);
+    if (i%3 === 0) {
+      ribbon(point,vertex(b+segments),.011);
+      ribbon(vertex(b+segments),vertex(b+2*segments).lerp(vertex(b+segments),.2),.008);
+    }
+    start = end;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  return geometry;
+}
+
+function makeBreakables(scene: THREE.Scene, field: ReturnType<typeof createIslandField>) {
+  const basalt = new THREE.MeshStandardMaterial({ color: '#78849a', vertexColors: true, roughness: .95, flatShading: true });
+  const lava = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.8,.72,.075), side: THREE.DoubleSide });
+  const grass = new THREE.MeshStandardMaterial({ color: '#6a8268', flatShading: true });
+  const cap = new THREE.IcosahedronGeometry(1,1);
+  const random = seededRandom(1038);
+  const rocks = field.slots.map(slot => {
+    const group = new THREE.Group();
+    const rock = rockGeometry(1,random);
+    const moss = new THREE.Mesh(cap,grass);
+    moss.scale.set(.86,.135,.83);
+    moss.position.y = .04;
+    group.add(new THREE.Mesh(rock,basalt),new THREE.Mesh(fissures(rock,random),lava),moss);
+    group.rotation.y = random()*Math.PI*2;
+    scene.add(group);
+    return { group, slot };
+  });
+  return (time: number) => {
+    lava.color.setRGB(3.7+.45*Math.sin(time*2),.68+.12*Math.sin(time*2),.06);
+    for (const { group, slot } of rocks) {
+      group.visible = slot.cooldown <= 0;
+      group.position.fromArray(slot.position);
+      group.scale.setScalar(slot.radius);
+    }
+  };
+}
+
 export function createScenery(scene: THREE.Scene, texture: THREE.Texture, compact: boolean) {
-  scene.fog = new THREE.FogExp2('#9bbdc4', 0.0019);
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(1400, 32, 20), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false,
-    vertexShader: 'varying vec3 vPosition; void main(){vPosition=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 vPosition;
-      void main(){vec3 d=normalize(vPosition); float h=max(d.y,0.);
-      vec3 col=mix(vec3(.59,.73,.76),vec3(.055,.18,.24),pow(h,.52));
-      float sunset=pow(max(0.,dot(d,normalize(vec3(-.9,.04,-.7)))),9.);
-      col=mix(col,vec3(.89,.72,.61),sunset*.58);
-      col=mix(col,vec3(.55,.70,.72),1.-smoothstep(-.4,0.,d.y));
-      gl_FragColor=vec4(col,1.); }`,
-  }));
-  scene.add(sky);
-  scene.add(new THREE.HemisphereLight('#c5e8f2', '#3c4c52', 2.9));
-  const sun = new THREE.DirectionalLight('#ffe3bf', 3.4); sun.position.set(-150, 180, 100); scene.add(sun);
-  const rim = new THREE.DirectionalLight('#7edfff', 2); rim.position.set(80, 60, -200); scene.add(rim);
-  const moon = new THREE.Mesh(new THREE.SphereGeometry(29, 36, 24), new THREE.MeshBasicMaterial({ color: '#e2e9dd', fog: false }));
-  moon.position.set(310, 360, -1000); scene.add(moon);
-  const moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: '#d5f1eb', transparent: true, opacity: 0.2, fog: false, depthWrite: false }));
-  moonHalo.position.copy(moon.position); moonHalo.scale.set(180, 180, 1); scene.add(moonHalo);
+  const fog = new THREE.FogExp2('#81c1fa', 0.0014);
+  scene.fog = fog;
+  const updateSky = createSky(scene, seededRandom(579));
+  const updateDragons = createSkyDragons(scene);
+  const ambient = new THREE.HemisphereLight('#c8e7ff', '#526b89', 2.9);
+  const sun = new THREE.DirectionalLight('#fff0cc', 3.4);
+  sun.position.set(-150, 180, 100);
+  const rim = new THREE.DirectionalLight('#ffedc8', 2);
+  rim.position.set(80, 60, -200);
+  scene.add(ambient, sun, rim);
 
   const islands = destinations.map((destination, i) => { const island = makeIsland(destination, i, texture); scene.add(island.group); return island; });
+  const field = createIslandField(destinations, initialFlight());
+  const syncRocks = makeBreakables(scene, field);
   const random = seededRandom(8721);
-  const distantMat = new THREE.MeshStandardMaterial({ color: '#5c7d82', roughness: 1, flatShading: true });
-  for (let i = 0; i < 28; i++) {
-    const island = new THREE.Mesh(rockGeometry(9 + random() * 25, random), distantMat);
-    const side = i % 2 ? -1 : 1;
-    island.position.set(side * (180 + random() * 450), -25 + random() * 150, 30 - random() * 900);
-    island.rotation.y = random() * 6; scene.add(island);
-  }
-
   const clouds: THREE.Sprite[] = [];
   const cloudMat = new THREE.SpriteMaterial({ map: texture, color: '#d4e6e3', transparent: true, opacity: 0.26, depthWrite: false, fog: true });
   for (let i = 0; i < (compact ? 45 : 90); i++) {
@@ -169,8 +215,23 @@ export function createScenery(scene: THREE.Scene, texture: THREE.Texture, compac
   motesGeo.setAttribute('position', new THREE.Float32BufferAttribute(motes, 3));
   const particles = new THREE.Points(motesGeo, new THREE.PointsMaterial({ map: texture, color: '#d4ffec', size: 0.8, transparent: true, opacity: 0.65, depthWrite: false, blending: THREE.AdditiveBlending }));
   scene.add(particles);
+  const palette = [
+    [fog.color, '#18284a'], [ambient.color, '#94b6fc'], [ambient.groundColor, '#374472'],
+    [sun.color, '#dbe7ff'], [rim.color, '#779dff'], [cloudMat.color, '#4067aa'],
+  ] as const;
+  const colors = palette.map(([color, hex]) => ({ color, day: color.clone(), night: new THREE.Color(hex) }));
   return {
-    update(time: number, dt: number) {
+    field,
+    update(time: number, dt: number, camera: THREE.PerspectiveCamera, night: number) {
+      updateSky(camera, time, night);
+      updateDragons(time, camera, night);
+      syncRocks(time);
+      for (const entry of colors) entry.color.lerpColors(entry.day, entry.night, night);
+      ambient.intensity = 2.9 - night * 1.55;
+      sun.intensity = 3.4 - night * 2.25;
+      rim.intensity = 2 + night * 0.65;
+      fog.density = .0014 + night * .0005;
+      cloudMat.opacity = .065 + night * .085;
       islands.forEach((island, i) => {
         island.crystalGroup.position.y = 8.4 + Math.sin(time * 1.3 + i) * 0.5;
         island.crystalGroup.rotation.y = time * 0.18;

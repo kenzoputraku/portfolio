@@ -29,6 +29,7 @@ The build creates a static site in `out/`. No server, account, paid API, or secr
 | Space / Q | Climb / descend |
 | Right mouse drag | Orbit the camera |
 | R | Recenter camera |
+| N or the moon/sun button | Toggle night mode before or during flight |
 | Hold left mouse, then release | Charge and fire blue plasma |
 | M | Atlas with direct navigation and guided flight |
 | Escape / H | Pause and open the flight manual |
@@ -36,12 +37,19 @@ The build creates a static site in `out/`. No server, account, paid API, or secr
 
 The dragon cruises when W is released; hold S to stop. Charge reaches its maximum after 2.4 seconds. Touch controls provide direction, altitude, boost, and plasma. Flights pause while portfolio panels are open. Losing window focus clears held controls. Getting within 12 world units of a crystal opens its section.
 
+During the day, three distant dragons circle above drifting cloud banks. Look toward the starting horizon to see the sun and a rainbow. At night the dragon turns white under a star field, the Moon, Saturn, and a black hole. Press N again to restore daylight.
+
+The six crystal islands are permanent. Aim the dragon at an island with glowing cracks and release plasma when the crosshair turns amber. One hit shatters it. After 2.8 seconds of play, a replacement spawns elsewhere. Up to 16 destructible islands can be present at once.
+
 ## Art and implementation
 
 - `src/components/world/DragonWorld.tsx`: React UI, atlas, dialogs, touch controls, and existing portfolio content.
 - `engine.ts`: rendering, camera, collisions, crystal interactions, wind trails, plasma, optional wind audio, and cleanup.
-- `dragon.ts`: original procedural dark dragon, animated membrane wings, articulated tail, and luminous eyes.
-- `scenery.ts`: procedural floating rocks, instanced forests, waterfalls, crystals, sky, clouds, and lighting.
+- `dragon.ts` renders the original procedural dragon with day and night materials, animated wings, and an articulated tail.
+- `scenery.ts` builds the floating rocks, instanced forests, waterfalls, crystals, clouds, and lighting.
+- `sky.ts` draws the atmosphere, stars, and celestial objects.
+- `plasma.ts` renders the animated energy core, blue flame trails, and local lighting.
+- `islands.ts` handles the island pool, random placement, impact prediction, and respawn timing.
 - `flight.ts`: frame-rate-independent controls and charge sizing, covered by simulation tests.
 - `destinations.ts`: island positions, labels, colors, and section mapping.
 - `world.css`: responsive interface and reduced-motion presentation.
