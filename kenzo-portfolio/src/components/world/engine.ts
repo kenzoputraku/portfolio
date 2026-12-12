@@ -91,7 +91,7 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
   const shots: Shot[] = [], bursts: Burst[] = [];
   const forward = new THREE.Vector3(), temp = new THREE.Vector3(), look = new THREE.Vector3(), desiredCamera = new THREE.Vector3();
   const cameraLook = new THREE.Vector3();
-  let firstFrame = true;
+  let firstFrame = true, narrow = compact, introDistance = 43, introHeight = 6;
 
   function releaseCharge() {
     if (!charging || paused || !flying) return;
@@ -174,6 +174,12 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
   function resize() {
     const width = host.clientWidth, height = host.clientHeight;
     camera.aspect = width / Math.max(1, height); camera.updateProjectionMatrix();
+    // Keep the opening wingspan clear of the player on the right or below.
+    narrow = width <= 760;
+    const music = host.closest('.has-music');
+    const space = Math.max(1, width * .46 - (music ? 214 : 0));
+    introDistance = narrow ? Math.max(43, 19.5 / camera.aspect) : Math.max(31, 17 * height / space);
+    introHeight = narrow && music ? 13 : 6;
     renderer.setSize(width, height); composer.setSize(width, height);
     labels.resize(width, height);
   }
@@ -230,10 +236,9 @@ export function createWorld(host: HTMLDivElement, crosshair: HTMLDivElement, lab
       const lead = 7 * (1 - flourish);
       look.set(anchor.x - Math.sin(state.yaw) * lead, anchor.y + 4.3 + 6.1 * flourish, anchor.z - Math.cos(state.yaw) * lead);
     } else {
-      const introOffset = compact ? 0 : -11;
-      const distance = compact ? Math.max(43, 19.5 / camera.aspect) : Math.max(31, 43 / camera.aspect);
-      desiredCamera.set(state.x + introOffset, state.y + (compact ? 17 : 12), state.z + distance);
-      look.set(state.x + introOffset, state.y + 6, state.z - 35);
+      const introOffset = narrow ? 0 : -9;
+      desiredCamera.set(state.x + introOffset, state.y + (narrow ? 17 : 12), state.z + introDistance);
+      look.set(state.x + introOffset, state.y + introHeight, state.z - 35);
     }
     if (firstFrame) {
       camera.position.copy(desiredCamera);

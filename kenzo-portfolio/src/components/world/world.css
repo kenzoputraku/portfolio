@@ -1163,7 +1163,7 @@
   .has-music .world-small-note,.has-music.is-flying .world-discovery {
     display: none;
   }
-  .has-music.is-flying .world-canvas {
+  .has-music .world-canvas {
     height: calc(100% - var(--dock));
   }
   .has-music.is-flying .world-aim-area,.has-music .world-markers {

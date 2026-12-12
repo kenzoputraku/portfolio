@@ -216,7 +216,7 @@ export default function DragonWorld() {
           {panel === 'help' && <>
             <div className="world-dialog-heading"><span className="world-eyebrow">GET TO KNOW YOUR DRAGON</span><h2 id="world-dialog-title">A little flight <em>school.</em></h2><p>Keep moving, follow the glow, and see where your curiosity takes you.</p></div>
             <div className="world-controls-list">{controls.map(([key, action]) => <div key={key}><kbd>{key}</kbd><span>{action}</span></div>)}</div>
-            <p className="world-manual-note">Combine W + A or W + D for forward turns. Hold S to stop. Fly into an island or hit it with plasma to score a point and do a victory loop. Cracked islands shatter and reappear elsewhere. The six crystal islands stay intact. An amber crosshair marks a cracked island. Hold for 2.4 seconds for full charge. On touch screens, hold Plasma to charge.</p>
+            <p className="world-manual-note">Combine W + A or W + D for forward turns. Hold S to brake. Fly into an island or hit it with plasma to score a point and do a victory loop. Keep steering, climbing or boosting through the dive. An amber crosshair marks a cracked island. These shatter and reappear elsewhere. The six crystal islands stay intact. Hold left click or the Plasma button for 2.4 seconds for a full charge.</p>
             <div className="world-help-actions"><button className="world-primary" disabled={!ready || error} onClick={flying ? () => setPanel(null) : begin}>{flying ? 'Back to the skies' : 'Take flight'} <span aria-hidden="true">↗</span></button><button className="world-text-button" onClick={() => { engine?.reset(); setPanel(null); }}>Return to starting point</button></div>
           </>}
           {destination && Section && <>

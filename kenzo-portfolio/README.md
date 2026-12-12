@@ -41,7 +41,11 @@ The dragon cruises when W is released; hold S to stop. Charge reaches its maximu
 
 During the day, three distant dragons circle above drifting cloud banks. Look toward the starting horizon to see the sun and a rainbow. At night the dragon turns white under a star field, the Moon, Saturn, and a black hole. Press N again to restore daylight.
 
-The six crystal islands are permanent. Aim the dragon at an island with glowing cracks and release plasma when the crosshair turns amber. One hit shatters it. After 2.8 seconds of play, a replacement spawns elsewhere. Up to 16 destructible islands can be present at once.
+Fly into an island or hit it with plasma to add a point to the Islands hit counter. Each impact triggers a vertical victory loop. Keep steering, climbing, braking or boosting through the dive. The score lasts until you reload the page. Guided approaches and crystal visits do not score points.
+
+The six crystal islands are permanent. An amber crosshair marks a cracked island. One hit shatters it. After 2.8 seconds of play, a replacement spawns elsewhere. Up to 16 destructible islands can be present at once.
+
+John Powell’s “Test Drive” streams through the YouTube player on repeat at 14% volume. It needs an internet connection. If the browser blocks autoplay, starting the adventure or pressing Play music starts playback. Music and wind have separate controls.
 
 ## Art and implementation
 
@@ -51,6 +55,7 @@ The six crystal islands are permanent. Aim the dragon at an island with glowing 
 - `scenery.ts` builds the floating rocks, instanced forests, waterfalls, crystals, clouds, and lighting.
 - `sky.ts` draws the atmosphere, stars, and celestial objects.
 - `plasma.ts` renders the animated energy core, blue flame trails, and local lighting.
+- `impacts.ts` draws the expanding shockwaves, light burst and drifting sparks.
 - `islands.ts` handles the island pool, random placement, impact prediction, and respawn timing.
 - `flight.ts`: frame-rate-independent controls and charge sizing, covered by simulation tests.
 - `destinations.ts`: island positions, labels, colors, and section mapping.
